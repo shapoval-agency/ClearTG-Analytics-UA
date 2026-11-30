@@ -1,6 +1,7 @@
 import { Card } from '@/components/v2/ui';
 import { formatDateUk } from '@/lib/labels';
 import type { ConversionSettings } from '@/app/v2/actions';
+import { RecentEvents } from './RecentEvents';
 
 const STATUS_ROWS: Array<{ key: string; label: string; tone: string; hint: string }> = [
   { key: 'SENT', label: 'Відправлено', tone: 'text-emerald-700', hint: 'Рекламна система прийняла подію' },
@@ -82,6 +83,8 @@ export function DeliverySummary({ settings }: { settings: ConversionSettings }) 
           </ul>
         </div>
       )}
+
+      {settings.recentEvents && <RecentEvents events={settings.recentEvents} />}
 
       {settings.recentFailures.length > 0 && (
         <div className="mt-4">

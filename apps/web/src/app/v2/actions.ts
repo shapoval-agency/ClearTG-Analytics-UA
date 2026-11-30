@@ -606,6 +606,26 @@ export interface ConversionSettings {
   /** CONVERSIONS_DRY_RUN на сервері: події записуються, але нікуди не відправляються. Нема в старому API. */
   dryRun?: boolean;
   recentDeliveries?: Array<{ platform: string; eventName: string; request: unknown; at: string }>;
+  /** Останні події з тим, що пішло в кожну систему. Нема в старому API. */
+  recentEvents?: RecentConversionEvent[];
+}
+
+export interface RecentConversionEvent {
+  eventName: string;
+  eventId: string;
+  status: string;
+  at: string;
+  deliveries: Array<{
+    platform: string;
+    status: string;
+    at: string;
+    externalName: string | null;
+    testEventCode: string | null;
+    accepted: number | null;
+    traceId: string | null;
+    error: string | null;
+    dryRun: boolean;
+  }>;
 }
 
 export async function updateConversionSettingsV2Action(data: Partial<Pick<ConversionSettings,
