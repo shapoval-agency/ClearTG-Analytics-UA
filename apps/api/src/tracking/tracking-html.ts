@@ -368,6 +368,35 @@ export function renderShortlinkPage(ctx: LandingPageContext): string {
  * виклику цієї сторінки) — рекламодавець не втрачає дані про сам факт кліку,
  * тільки не отримує робочого переходу в Telegram.
  */
+/**
+ * Посилання не існує або його вимкнули. Раніше тут був голий JSON
+ * «Tracking link not found» — люди з реклами бачили технічну помилку.
+ */
+export function renderLinkNotFoundPage(): string {
+  return `<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Посилання не працює</title>
+  <meta name="robots" content="noindex,nofollow">
+  <style>${baseStyles()}
+    body { display: flex; align-items: center; justify-content: center; }
+    .wrap { text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Посилання не працює</h1>
+    <p class="lead">
+      Схоже, воно застаріло або автор його вимкнув. Перевірте, чи посилання скопійоване повністю,
+      або напишіть тому, хто його надіслав.
+    </p>
+  </div>
+</body>
+</html>`;
+}
+
 export function renderChannelUnavailablePage(channelTitle: string): string {
   const channel = escapeHtml(channelTitle);
 
