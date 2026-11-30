@@ -1,8 +1,10 @@
-import { Controller, Get, Param, Patch, Post, Delete, Body, Req, Res, Header } from '@nestjs/common';
+import { Controller, Get, Param, Patch, Post, Delete, Body, Req, Res, Header, NotFoundException } from '@nestjs/common';
+import { getPublicLinkPath, type LinkMode } from '@cleartg/shared';
 
 type TrackingReply = {
   redirect(code: number, url: string): unknown;
   header(name: string, value: string): TrackingReply;
+  status(code: number): TrackingReply;
 };
 import { TrackingService } from './tracking.service';
 import { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
@@ -15,12 +17,14 @@ import {
   renderShortlinkPage,
   renderRedirectPage,
   renderChannelUnavailablePage,
+  renderLinkNotFoundPage,
   renderTrackingPreviewPage,
 } from './tracking-html';
 import type { RecordClickResult } from './tracking.service';
 
 type RequestWithMeta = {
   method?: string;
+  url?: string;
   query: Record<string, string | undefined>;
   headers: Record<string, string>;
   ip?: string;
@@ -139,6 +143,33 @@ function respondToClick(result: RecordClickResult, reply: TrackingReply): string
     : renderLandingPage(pageContext);
 }
 
+/**
+ * Посилання не знайдено. Якщо воно є, але в іншому режимі (/l/ замість /r/
+ * чи навпаки — наприклад, режим змінили після публікації), ведемо на правильну
+ * адресу з тими самими параметрами: fbclid і згода не губляться. Інакше —
+ * зрозуміла сторінка 404 замість технічного JSON.
+ */
+export async function respondToMissingLink(
+  tracking: TrackingService,
+  slug: string,
+  req: RequestWithMeta,
+  reply: TrackingReply,
+  route: LinkMode,
+  error: unknown,
+): Promise<string | undefined> {
+  if (!(error instanceof NotFoundException)) throw error;
+  const link = await tracking.getLinkBySlug(slug).catch(() => null);
+  if (link && link.linkMode !== route) {
+    const query = req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    reply.redirect(302, getPublicLinkPath(link.linkMode as LinkMode, link.slug) + query);
+    return undefined;
+  }
+  reply.status(404);
+  reply.header('Content-Type', 'text/html; charset=utf-8');
+  reply.header('X-Robots-Tag', 'noindex, nofollow');
+  return renderLinkNotFoundPage();
+}
+
 @Public()
 @Controller()
 export class LandingPageController {
@@ -151,17 +182,14 @@ export class LandingPageController {
     @Req() req: RequestWithMeta,
     @Res({ passthrough: true }) reply: TrackingReply,
   ) {
-    const preview = await renderPreviewIfNeeded(this.tracking, slug, req, reply, 'LANDING_PAGE');
-    if (preview) return preview;
-
-    const result = await recordClickWithFallback(
-      this.tracking,
-      slug,
-      req,
-      reply,
-      'landing_page',
-      'LANDING_PAGE',
-    );
+    let result: RecordClickResult | null;
+    try {
+      const preview = await renderPreviewIfNeeded(this.tracking, slug, req, reply, 'LANDING_PAGE');
+      if (preview) return preview;
+      result = await recordClickWithFallback(this.tracking, slug, req, reply, 'landing_page', 'LANDING_PAGE');
+    } catch (error) {
+      return respondToMissingLink(this.tracking, slug, req, reply, 'LANDING_PAGE', error);
+    }
     if (!result) return;
 
     const body = respondToClick(result, reply);
@@ -186,17 +214,14 @@ export class ShortlinkController {
     @Req() req: RequestWithMeta,
     @Res({ passthrough: true }) reply: TrackingReply,
   ) {
-    const preview = await renderPreviewIfNeeded(this.tracking, slug, req, reply, 'SHORTLINK');
-    if (preview) return preview;
-
-    const result = await recordClickWithFallback(
-      this.tracking,
-      slug,
-      req,
-      reply,
-      'shortlink_page',
-      'SHORTLINK',
-    );
+    let result: RecordClickResult | null;
+    try {
+      const preview = await renderPreviewIfNeeded(this.tracking, slug, req, reply, 'SHORTLINK');
+      if (preview) return preview;
+      result = await recordClickWithFallback(this.tracking, slug, req, reply, 'shortlink_page', 'SHORTLINK');
+    } catch (error) {
+      return respondToMissingLink(this.tracking, slug, req, reply, 'SHORTLINK', error);
+    }
     if (!result) return;
 
     const body = respondToClick(result, reply);

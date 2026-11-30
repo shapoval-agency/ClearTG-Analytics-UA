@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NotFoundException } from '@nestjs/common';
 import {
+  LandingPageController,
   isAutomatedPreviewRequest,
   safeTelegramFallback,
   ShortlinkController,
@@ -55,7 +57,7 @@ describe('ShortlinkController preview', () => {
       recordClick: vi.fn(),
     };
     const headers = vi.fn();
-    const reply = { header: headers, redirect: vi.fn() };
+    const reply = { header: headers, redirect: vi.fn(), status: vi.fn() };
     headers.mockReturnValue(reply);
     const controller = new ShortlinkController(tracking as never);
 
@@ -69,5 +71,52 @@ describe('ShortlinkController preview', () => {
     expect(html).toContain('og:title');
     expect(tracking.recordClick).not.toHaveBeenCalled();
     expect(reply.redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe('missing or wrong-route links', () => {
+  function setup(link: { linkMode: string; slug: string } | null) {
+    const tracking = {
+      getLinkBySlug: vi.fn().mockImplementation(async () => {
+        if (!link) throw new NotFoundException('Tracking link not found');
+        return link;
+      }),
+      assertLinkModeForRoute: vi.fn(),
+      recordClick: vi.fn().mockRejectedValue(
+        new NotFoundException(link ? 'Це посилання доступне за адресою /r/x' : 'Tracking link not found'),
+      ),
+    };
+    const reply = { header: vi.fn(), redirect: vi.fn(), status: vi.fn() };
+    reply.header.mockReturnValue(reply);
+    reply.status.mockReturnValue(reply);
+    return { controller: new LandingPageController(tracking as never), reply };
+  }
+  const browser = { 'user-agent': 'Mozilla/5.0 Chrome/149.0.0.0 Safari/537.36' };
+
+  it('shows a human 404 page instead of JSON', async () => {
+    const { controller, reply } = setup(null);
+    const html = await controller.landingPage('nope', { query: {}, headers: browser, url: '/l/nope' }, reply);
+    expect(reply.status).toHaveBeenCalledWith(404);
+    expect(html).toContain('Посилання не працює');
+    expect(html).not.toContain('Tracking link not found');
+    expect(reply.redirect).not.toHaveBeenCalled();
+  });
+
+  it('redirects to the right route and keeps the query', async () => {
+    const { controller, reply } = setup({ linkMode: 'SHORTLINK', slug: 'abc123' });
+    const out = await controller.landingPage(
+      'abc123',
+      { query: { fbclid: 'x' }, headers: browser, url: '/l/abc123?fbclid=x&marketing_storage=granted' },
+      reply,
+    );
+    expect(out).toBeUndefined();
+    expect(reply.redirect).toHaveBeenCalledWith(302, '/r/abc123?fbclid=x&marketing_storage=granted');
+  });
+
+  it('does not hide unexpected errors', async () => {
+    const { controller, reply } = setup(null);
+    const tracking = (controller as unknown as { tracking: { recordClick: ReturnType<typeof vi.fn> } }).tracking;
+    tracking.recordClick.mockRejectedValue(new Error('db down'));
+    await expect(controller.landingPage('x', { query: {}, headers: browser }, reply)).rejects.toThrow('db down');
   });
 });
