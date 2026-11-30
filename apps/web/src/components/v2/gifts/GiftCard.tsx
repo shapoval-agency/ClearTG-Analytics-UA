@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { giftStatsV2Action, publishGiftV2Action, updateGiftV2Action, type GiftStats } from '@/app/v2/actions';
+import { giftStatsV2Action, publishGiftV2Action, updateGiftV2Action, type GiftFileInfo, type GiftStats } from '@/app/v2/actions';
 import { Badge } from '@/components/v2/ui';
 import { CopyButton } from '@/components/v2/links/CopyButton';
 import { GiftForm, type GiftChannel } from './GiftForm';
-import { defaultPostText, formatRate } from './gift-form';
+import { defaultPostText, formatFileSize, formatRate } from './gift-form';
 
 export interface GiftItem {
   id: string;
@@ -19,6 +19,8 @@ export interface GiftItem {
   botLink: string;
   channel: { id: string; title: string };
   _count: { claims: number };
+  /** Нема в старому API — тоді вважаємо, що файла немає. */
+  file?: GiftFileInfo | null;
 }
 
 type Panel = null | 'edit' | 'publish' | 'stats';
@@ -82,6 +84,9 @@ export function GiftCard({ gift, channels }: { gift: GiftItem; channels: GiftCha
           <p className="mt-0.5 text-sm text-slate-500">
             {gift.channel.title} · забрали: <span className="font-semibold tabular-nums text-slate-800">{gift._count.claims}</span>
           </p>
+          {gift.file && (
+            <p className="mt-0.5 break-all text-sm text-slate-500">📎 {gift.file.fileName} · {formatFileSize(gift.file.sizeBytes)}</p>
+          )}
         </div>
         <Badge tone={gift.isActive ? 'ok' : 'neutral'}>{gift.isActive ? 'Видається' : 'Вимкнено'}</Badge>
       </header>
@@ -168,6 +173,7 @@ export function GiftCard({ gift, channels }: { gift: GiftItem; channels: GiftCha
           <GiftForm
             channels={channels}
             giftId={gift.id}
+            initialFile={gift.file ?? null}
             initial={{
               channelId: gift.channel.id,
               name: gift.name,

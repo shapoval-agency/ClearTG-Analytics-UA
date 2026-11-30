@@ -719,9 +719,27 @@ model LeadMagnet {
   workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   channel   Channel           @relation(fields: [channelId], references: [id], onDelete: Cascade)
   claims    LeadMagnetClaim[]
+  file      LeadMagnetFile?
 
   @@index([workspaceId])
   @@map("lead_magnets")
+}
+
+/// S4-03: файл подарунка. Окрема таблиця, щоб байти не тягнулися в кожен запит
+/// подарунків. Після першої видачі Telegram повертає file_id — далі шлемо за ним.
+model LeadMagnetFile {
+  id             String   @id @default(cuid())
+  leadMagnetId   String   @unique @map("lead_magnet_id")
+  fileName       String   @map("file_name")
+  mimeType       String   @map("mime_type")
+  sizeBytes      Int      @map("size_bytes")
+  data           Bytes
+  telegramFileId String?  @map("telegram_file_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  leadMagnet LeadMagnet @relation(fields: [leadMagnetId], references: [id], onDelete: Cascade)
+
+  @@map("lead_magnet_files")
 }
 
 model LeadMagnetClaim {

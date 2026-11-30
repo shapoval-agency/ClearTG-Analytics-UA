@@ -652,6 +652,14 @@ export interface GiftInput {
   contentText?: string;
   buttonText?: string;
   consentText: string;
+  /** Файл завантажать одразу після створення (S4-03). */
+  withFile?: boolean;
+}
+
+export interface GiftFileInfo {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
 }
 
 export interface GiftStats {
@@ -662,13 +670,13 @@ export interface GiftStats {
   bySource: Array<{ source: string; subscribers: number; claims: number; claimRate: number | null }>;
 }
 
-async function giftRequest<T>(path: string, init: RequestInit & { json?: unknown }, fallback: string) {
+async function giftRequest<T>(path: string, init: RequestInit & { json?: unknown; revalidate?: boolean }, fallback: string) {
   const headers = await channelHeaders(init.json !== undefined);
   if (!headers) return { error: 'Сесія завершилася. Увійдіть знову.', data: null as T | null };
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
-      ...init,
+      method: init.method,
       headers,
       body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
       cache: 'no-store',
@@ -678,14 +686,15 @@ async function giftRequest<T>(path: string, init: RequestInit & { json?: unknown
   }
   if (!res.ok) return { error: await readError(res, fallback), data: null as T | null };
   const data = (await res.json().catch(() => null)) as T | null;
-  if (init.method !== 'GET') revalidatePath('/v2/links/gifts');
+  // Частини файла не оновлюють сторінку — інакше кожна з десятків частин перемальовувала б список.
+  if (init.method !== 'GET' && init.revalidate !== false) revalidatePath('/v2/links/gifts');
   return { error: null, data };
 }
 
 export async function createGiftV2Action(input: GiftInput) {
   const res = await giftRequest<{ id: string; botLink: string }>('/api/lead-magnets', { method: 'POST', json: input },
     'Не вдалося створити подарунок');
-  return { error: res.error, botLink: res.data?.botLink ?? null };
+  return { error: res.error, id: res.data?.id ?? null, botLink: res.data?.botLink ?? null };
 }
 
 export async function updateGiftV2Action(id: string, input: Partial<Omit<GiftInput, 'channelId'>> & { isActive?: boolean }) {
@@ -747,5 +756,32 @@ export async function createApiKeyV2Action(name: string) {
 export async function revokeApiKeyV2Action(id: string) {
   const res = await apiKeyRequest(`/api/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' },
     'Не вдалося відкликати ключ');
+  return { error: res.error };
+}
+
+/* ─── Файл подарунка (S4-03): start → chunk × N → finish ─────────────── */
+
+export async function startGiftFileV2Action(id: string, meta: GiftFileInfo) {
+  const res = await giftRequest<{ uploadId: string; chunkSize: number; chunks: number }>(
+    `/api/lead-magnets/${encodeURIComponent(id)}/file/start`, { method: 'POST', json: meta, revalidate: false },
+    'Не вдалося почати завантаження файла');
+  return { error: res.error, upload: res.data };
+}
+
+export async function giftFileChunkV2Action(id: string, uploadId: string, index: number, data: string) {
+  const res = await giftRequest(`/api/lead-magnets/${encodeURIComponent(id)}/file/chunk`,
+    { method: 'POST', json: { uploadId, index, data }, revalidate: false }, 'Не вдалося завантажити частину файла');
+  return { error: res.error };
+}
+
+export async function finishGiftFileV2Action(id: string, uploadId: string) {
+  const res = await giftRequest<GiftFileInfo>(`/api/lead-magnets/${encodeURIComponent(id)}/file/finish`,
+    { method: 'POST', json: { uploadId } }, 'Не вдалося зберегти файл');
+  return { error: res.error, file: res.data };
+}
+
+export async function removeGiftFileV2Action(id: string) {
+  const res = await giftRequest(`/api/lead-magnets/${encodeURIComponent(id)}/file`, { method: 'DELETE' },
+    'Не вдалося прибрати файл');
   return { error: res.error };
 }

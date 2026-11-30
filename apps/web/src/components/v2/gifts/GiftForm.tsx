@@ -1,8 +1,11 @@
 'use client';
 
-import { useState, useTransition } from 'react';
-import { createGiftV2Action, updateGiftV2Action } from '@/app/v2/actions';
-import { DEFAULT_GIFT_BUTTON, DEFAULT_GIFT_CONSENT, validateGiftForm, type GiftFormValues } from './gift-form';
+import { useRef, useState, useTransition } from 'react';
+import { createGiftV2Action, removeGiftFileV2Action, updateGiftV2Action, type GiftFileInfo } from '@/app/v2/actions';
+import {
+  DEFAULT_GIFT_BUTTON, DEFAULT_GIFT_CONSENT, formatFileSize, validateGiftFile, validateGiftForm, type GiftFormValues,
+} from './gift-form';
+import { uploadGiftFile } from './gift-upload';
 
 export interface GiftChannel {
   id: string;
@@ -11,19 +14,23 @@ export interface GiftChannel {
 
 /**
  * Створення / редагування подарунка (S4-01, S4-03).
- * Матеріал — посилання, текст або обидва.
+ * Матеріал — посилання, текст, файл або разом.
  */
 export function GiftForm({
   channels,
   initial,
+  initialFile = null,
   giftId,
   onDone,
 }: {
   channels: GiftChannel[];
   initial?: Partial<GiftFormValues>;
+  /** Уже завантажений файл (редагування). */
+  initialFile?: GiftFileInfo | null;
   /** Є — редагування, нема — створення. */
   giftId?: string;
-  onDone?: (botLink: string | null) => void;
+  /** `warning` — подарунок збережено, але щось пішло не так (наприклад, файл не завантажився). */
+  onDone?: (botLink: string | null, warning?: string) => void;
 }) {
   const [values, setValues] = useState<GiftFormValues>({
     channelId: initial?.channelId ?? channels[0]?.id ?? '',
@@ -36,24 +43,75 @@ export function GiftForm({
   });
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [file, setFile] = useState<File | null>(null);
+  const [keepExisting, setKeepExisting] = useState(Boolean(initialFile));
+  const [progress, setProgress] = useState<number | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const hasFile = Boolean(file) || keepExisting;
+
+  function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = e.target.files?.[0] ?? null;
+    if (!picked) return;
+    const problem = validateGiftFile(picked);
+    if (problem) {
+      setError(problem);
+      e.target.value = '';
+      return;
+    }
+    setError(null);
+    setFile(picked);
+  }
+
+  function clearFile() {
+    setFile(null);
+    setKeepExisting(false);
+    if (fileInput.current) fileInput.current.value = '';
+  }
+
+  async function upload(id: string, f: File) {
+    setProgress(0);
+    const problem = await uploadGiftFile(id, f, setProgress);
+    setProgress(null);
+    return problem;
+  }
 
   const set = (key: keyof GiftFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setValues((prev) => ({ ...prev, [key]: e.target.value }));
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const problem = validateGiftForm(values);
+    const problem = validateGiftForm(values, hasFile);
     if (problem) return setError(problem);
     setError(null);
+    const onlyFile = !values.contentUrl.trim() && !values.contentText.trim();
     startTransition(async () => {
       if (giftId) {
         const { channelId: _channelId, ...rest } = values;
+        // Новий файл замінює старий, тож спершу він — інакше API не дасть прибрати останній матеріал.
+        if (file) {
+          const uploadError = await upload(giftId, file);
+          if (uploadError) return setError(uploadError);
+        }
         const res = await updateGiftV2Action(giftId, rest);
         if (res.error) return setError(res.error);
+        if (initialFile && !file && !keepExisting) {
+          const removed = await removeGiftFileV2Action(giftId);
+          if (removed.error) return setError(removed.error);
+        }
         onDone?.(null);
       } else {
-        const res = await createGiftV2Action(values);
-        if (res.error) return setError(res.error);
+        const res = await createGiftV2Action({ ...values, withFile: Boolean(file) });
+        if (res.error || !res.id) return setError(res.error ?? 'Не вдалося створити подарунок');
+        if (!file) return onDone?.(res.botLink);
+        const uploadError = await upload(res.id, file);
+        if (uploadError) {
+          return onDone?.(res.botLink, `Подарунок створено, але файл не завантажився: ${uploadError} Відкрийте «Змінити» в картці подарунка й завантажте файл ще раз.`);
+        }
+        // Подарунок лише з файлом створюється вимкненим, поки файл не дійде.
+        if (onlyFile) {
+          const activated = await updateGiftV2Action(res.id, { isActive: true });
+          if (activated.error) return onDone?.(res.botLink, `Файл завантажено, але подарунок не увімкнувся: ${activated.error}`);
+        }
         onDone?.(res.botLink);
       }
     });
@@ -89,7 +147,7 @@ export function GiftForm({
       </div>
 
       <fieldset className="rounded-xl border border-slate-200 p-3.5">
-        <legend className="px-1 text-sm font-bold text-[#102044]">Матеріал — посилання, текст або обидва</legend>
+        <legend className="px-1 text-sm font-bold text-[#102044]">Матеріал — посилання, текст, файл або разом</legend>
         <div className="space-y-3">
           <div>
             <label htmlFor={id('url')} className="mb-1 block text-sm text-slate-700">Посилання</label>
@@ -100,6 +158,36 @@ export function GiftForm({
             <label htmlFor={id('text')} className="mb-1 block text-sm text-slate-700">Текст</label>
             <textarea id={id('text')} rows={3} className={field} value={values.contentText} onChange={set('contentText')}
               placeholder="Наприклад, промокод або інструкція" maxLength={3500} />
+          </div>
+          <div>
+            <label htmlFor={id('file')} className="mb-1 block text-sm text-slate-700">Файл</label>
+            {(file || keepExisting) ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+                <span className="min-w-0 basis-full break-words font-medium text-slate-800 sm:basis-0 sm:flex-1">
+                  📎 {file ? file.name : initialFile?.fileName}
+                  <span className="ml-1 font-normal text-slate-500">
+                    · {formatFileSize(file ? file.size : initialFile?.sizeBytes ?? 0)}
+                  </span>
+                </span>
+                <button type="button" onClick={() => fileInput.current?.click()} disabled={pending}
+                  className="rounded-lg px-2 py-1 text-slate-600 hover:bg-white disabled:opacity-50">
+                  Замінити
+                </button>
+                <button type="button" onClick={clearFile} disabled={pending}
+                  className="rounded-lg px-2 py-1 text-slate-600 hover:bg-white disabled:opacity-50">
+                  Прибрати
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => fileInput.current?.click()} disabled={pending}
+                className="w-full rounded-xl border border-dashed border-slate-300 px-3.5 py-3 text-sm text-slate-600 hover:border-brand-400 hover:text-brand-700 disabled:opacity-50">
+                Обрати файл — PDF, документ, архів, відео до 20 МБ
+              </button>
+            )}
+            <input ref={fileInput} id={id('file')} type="file" className="sr-only" onChange={pickFile} tabIndex={-1} />
+            {initialFile && !keepExisting && !file && (
+              <p className="mt-1 text-xs text-amber-700">Файл «{initialFile.fileName}» буде прибрано після збереження.</p>
+            )}
           </div>
         </div>
       </fieldset>
@@ -119,9 +207,18 @@ export function GiftForm({
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
+      {progress !== null && (
+        <div role="status" aria-live="polite">
+          <p className="mb-1 text-sm text-slate-600">Завантажуємо файл… {Math.round(progress * 100)}%</p>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-brand-500 transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+        </div>
+      )}
+
       <button type="submit" disabled={pending}
         className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50">
-        {pending ? 'Зберігаємо…' : giftId ? 'Зберегти зміни' : 'Створити подарунок'}
+        {progress !== null ? 'Завантажуємо файл…' : pending ? 'Зберігаємо…' : giftId ? 'Зберегти зміни' : 'Створити подарунок'}
       </button>
     </form>
   );
