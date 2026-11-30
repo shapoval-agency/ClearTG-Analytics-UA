@@ -1,8 +1,8 @@
-import { BadRequestException, Controller, Get, Post, Patch, Body, Param } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, Post, Patch, Body, Param } from '@nestjs/common';
 import { LeadMagnetService } from './lead-magnet.service';
 import { RequiresWorkspace } from '../common/decorators/auth.decorator';
 import { WorkspaceId } from '../common/decorators/user.decorator';
-import { IsBoolean, IsOptional, IsString, IsUrl, MaxLength, MinLength } from 'class-validator';
+import { IsBase64, IsBoolean, IsInt, IsOptional, IsString, IsUrl, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 class CreateLeadMagnetDto {
   @IsString()
@@ -37,6 +37,11 @@ class CreateLeadMagnetDto {
   @MinLength(10)
   @MaxLength(1000)
   consentText!: string;
+
+  /** S4-03: файл завантажать одразу після створення. */
+  @IsOptional()
+  @IsBoolean()
+  withFile?: boolean;
 }
 
 class UpdateLeadMagnetDto {
@@ -61,6 +66,34 @@ class UpdateLeadMagnetDto {
 
   @IsOptional() @IsBoolean()
   isActive?: boolean;
+}
+
+class StartFileUploadDto {
+  @IsString() @MinLength(1) @MaxLength(255)
+  fileName!: string;
+
+  @IsString() @MaxLength(127)
+  mimeType!: string;
+
+  @IsInt() @Min(1) @Max(50 * 1024 * 1024)
+  sizeBytes!: number;
+}
+
+class FileChunkDto {
+  @IsUUID()
+  uploadId!: string;
+
+  @IsInt() @Min(0) @Max(1000)
+  index!: number;
+
+  /** ~700 КБ base64 на частину 512 КБ. */
+  @IsBase64() @MaxLength(800_000)
+  data!: string;
+}
+
+class FinishFileUploadDto {
+  @IsUUID()
+  uploadId!: string;
 }
 
 class PublishLeadMagnetDto {
@@ -105,5 +138,30 @@ export class LeadMagnetController {
   @Post(':id/publish')
   publish(@Param('id') id: string, @Body() dto: PublishLeadMagnetDto, @WorkspaceId() workspaceId: string) {
     return this.leadMagnet.publishToChannel(workspaceId, id, dto.text);
+  }
+
+  // S4-03: файл частинами (див. LeadMagnetService.startFileUpload).
+  @RequiresWorkspace()
+  @Post(':id/file/start')
+  startFile(@Param('id') id: string, @Body() dto: StartFileUploadDto, @WorkspaceId() workspaceId: string) {
+    return this.leadMagnet.startFileUpload(workspaceId, id, dto);
+  }
+
+  @RequiresWorkspace()
+  @Post(':id/file/chunk')
+  fileChunk(@Param('id') id: string, @Body() dto: FileChunkDto, @WorkspaceId() workspaceId: string) {
+    return this.leadMagnet.appendFileChunk(workspaceId, id, dto.uploadId, dto.index, dto.data);
+  }
+
+  @RequiresWorkspace()
+  @Post(':id/file/finish')
+  finishFile(@Param('id') id: string, @Body() dto: FinishFileUploadDto, @WorkspaceId() workspaceId: string) {
+    return this.leadMagnet.finishFileUpload(workspaceId, id, dto.uploadId);
+  }
+
+  @RequiresWorkspace()
+  @Delete(':id/file')
+  removeFile(@Param('id') id: string, @WorkspaceId() workspaceId: string) {
+    return this.leadMagnet.removeFile(workspaceId, id);
   }
 }

@@ -18,7 +18,7 @@ import {
   didInvitePermissionChange,
   isMissingInvitePermission,
 } from '@cleartg/shared';
-import { Bot, webhookCallback } from 'grammy';
+import { Bot, InputFile, webhookCallback } from 'grammy';
 import { MembershipEventType, Prisma } from '@cleartg/database';
 
 /** Оновлення, які бот має отримувати (polling і webhook). */
@@ -197,6 +197,7 @@ export class TelegramService implements OnModuleInit {
       const result = await this.leadMagnet.handleClaim(userId, slug);
       await ctx.answerCallbackQuery();
       await ctx.reply(result.text, result.keyboard ? { reply_markup: { inline_keyboard: result.keyboard } } : undefined);
+      if (result.fileGiftId && ctx.chat) await this.sendGiftFileSafely(ctx.chat.id, result.fileGiftId);
     });
 
     this.bot.callbackQuery(/^menu:/, async (ctx) => {
@@ -246,6 +247,7 @@ export class TelegramService implements OnModuleInit {
       const lm = await this.leadMagnet.handleConsentMessage(userId, text);
       if (lm) {
         await ctx.reply(lm.text, lm.keyboard ? { reply_markup: { inline_keyboard: lm.keyboard } } : undefined);
+        if (lm.fileGiftId) await this.sendGiftFileSafely(ctx.chat.id, lm.fileGiftId);
         return;
       }
 
@@ -774,6 +776,30 @@ export class TelegramService implements OnModuleInit {
       reply_markup: { inline_keyboard: [[{ text: buttonText, url }]] },
     });
     return message.message_id;
+  }
+
+  /**
+   * S4-03: документ у чат. Повертає file_id від Telegram, щоб наступного разу
+   * не завантажувати файл заново.
+   */
+  async sendDocument(
+    chatId: number | string,
+    file: { fileId: string } | { data: Buffer; fileName: string },
+  ): Promise<string | null> {
+    if (!this.bot) throw new Error('Бот не налаштований (TELEGRAM_BOT_TOKEN)');
+    const input = 'fileId' in file ? file.fileId : new InputFile(file.data, file.fileName);
+    const message = await this.bot.api.sendDocument(chatId, input);
+    return message.document?.file_id ?? null;
+  }
+
+  /** Файл подарунка не повинен валити обробник: текст уже надіслано, пишемо в лог. */
+  private async sendGiftFileSafely(chatId: number, giftId: string) {
+    try {
+      await this.leadMagnet.sendGiftFile(chatId, giftId);
+    } catch (err) {
+      this.logger.error(`Gift file delivery failed for ${giftId}: ${String(err)}`, undefined, 'TelegramService');
+      await this.bot?.api.sendMessage(chatId, 'Не вдалося надіслати файл. Натисніть «Отримати» ще раз трохи пізніше.').catch(() => undefined);
+    }
   }
 
   /** Окреме запрошення для закритого каналу (без username) — не чіпає основне посилання каналу. */

@@ -30,6 +30,8 @@ export interface GiftContent {
   contentUrl?: string | null;
   contentText?: string | null;
   consentText: string;
+  /** До тексту додається файл (S4-03) — він іде окремим повідомленням. */
+  hasFile?: boolean;
 }
 
 /** Перше повідомлення бота: що за подарунок і що буде після натискання. */
@@ -43,13 +45,14 @@ export function giftIntroText(gift: GiftContent): string {
   ].filter(Boolean).join('\n\n');
 }
 
-/** Сам матеріал: текст і/або посилання (S4-03). */
+/** Сам матеріал: текст і/або посилання; файл, якщо є, бот надсилає наступним повідомленням (S4-03). */
 export function giftDeliveryText(gift: GiftContent, alreadyClaimed = false): string {
   const parts = [
     alreadyClaimed ? 'Ви вже отримали цей матеріал — ось він ще раз:' : 'Дякуємо! Ось ваш матеріал:',
     gift.contentText?.trim(),
     gift.contentUrl?.trim(),
   ].filter(Boolean);
+  if (gift.hasFile) parts.push('Файл — у наступному повідомленні 👇');
   if (parts.length === 1) parts.push('Матеріал ще не додано — напишіть адміністратору каналу.');
   return parts.join('\n\n');
 }
@@ -102,4 +105,46 @@ export function aggregateClaimsBySource(
     r.claimRate = r.subscribers > 0 ? Math.min(1, r.claims / r.subscribers) : null;
   }
   return [...rows.values()].sort((a, b) => b.claims - a.claims || b.subscribers - a.subscribers);
+}
+
+/* ─── S4-03: файл подарунка ─────────────────────────────────────────── */
+
+/** Бот може надіслати до 50 МБ; 20 МБ — щоб завантаження з кабінету не тягнулося хвилинами. */
+export const MAX_GIFT_FILE_BYTES = 20 * 1024 * 1024;
+/** Частина завантаження: у base64 це ~700 КБ — менше за ліміт тіла запиту Fastify і server action (1 МБ). */
+export const GIFT_FILE_CHUNK_BYTES = 512 * 1024;
+
+/** Те, що запускається на компʼютері підписника, — не роздаємо від імені бота. */
+const BLOCKED_EXTENSIONS = new Set(['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'pif', 'vbs', 'js', 'jse', 'ps1', 'sh', 'jar', 'dll', 'lnk', 'reg', 'hta']);
+
+export interface GiftFileMeta {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/** Імʼя файла без шляху й керівних символів, до 120 символів, розширення зберігаємо. */
+export function sanitizeGiftFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? '';
+  const clean = base.replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean === '.' || clean === '..') return 'file';
+  if (clean.length <= 120) return clean;
+  const dot = clean.lastIndexOf('.');
+  const ext = dot > 0 && clean.length - dot <= 10 ? clean.slice(dot) : '';
+  return clean.slice(0, 120 - ext.length) + ext;
+}
+
+/** Текст помилки для людини або null. */
+export function validateGiftFileMeta(meta: GiftFileMeta): string | null {
+  if (!Number.isInteger(meta.sizeBytes) || meta.sizeBytes <= 0) return 'Файл порожній';
+  if (meta.sizeBytes > MAX_GIFT_FILE_BYTES) return 'Файл завеликий — до 20 МБ. Великі відео краще дати посиланням.';
+  const name = sanitizeGiftFileName(meta.fileName);
+  const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
+  if (BLOCKED_EXTENSIONS.has(ext)) return 'Програми й скрипти не можна видавати як подарунок';
+  if (!/^[\w.+-]+\/[\w.+-]+$/.test(meta.mimeType)) return 'Невідомий тип файла';
+  return null;
+}
+
+export function giftFileChunkCount(sizeBytes: number): number {
+  return Math.ceil(sizeBytes / GIFT_FILE_CHUNK_BYTES);
 }

@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, Inject, NotFoundException, forwardRef } from '@nestjs/common';
+import { Injectable, BadRequestException, Inject, Logger, NotFoundException, forwardRef } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { GrammyError } from 'grammy';
@@ -16,12 +17,20 @@ import {
   giftBotLink,
   giftDeliveryText,
   giftIntroText,
+  GIFT_FILE_CHUNK_BYTES,
+  giftFileChunkCount,
+  sanitizeGiftFileName,
+  validateGiftFileMeta,
+  type GiftFileMeta,
 } from './lead-magnet-content';
 
 /** Старий сценарій: людина пише слово згоди. Лишаємо, щоб не зламати вже опубліковані інструкції. */
 const CONSENT_KEYWORD = 'ПОГОДЖУЮСЬ';
 const PENDING_TTL_SEC = 30 * 60;
 const INVITE_CACHE_TTL_SEC = 7 * 24 * 60 * 60;
+/** Незавершене завантаження файла живе годину. */
+const UPLOAD_TTL_SEC = 60 * 60;
+const NO_MATERIAL_TEXT = 'Додайте посилання, текст або файл матеріалу';
 
 export interface GiftInput {
   channelId: string;
@@ -31,13 +40,24 @@ export interface GiftInput {
   contentText?: string | null;
   buttonText?: string | null;
   consentText: string;
+  /** Файл буде завантажено одразу після створення — подарунок до того вимкнений. */
+  withFile?: boolean;
 }
 
 /** Відповідь бота: текст + (необов'язково) inline-кнопки. */
 export interface BotReply {
   text: string;
   keyboard?: InlineKeyboardButton[][];
+  /** Після тексту надіслати файл цього подарунка. */
+  fileGiftId?: string;
 }
+
+interface UploadMeta extends GiftFileMeta {
+  giftId: string;
+  workspaceId: string;
+}
+
+const fileInfoSelect = { select: { fileName: true, mimeType: true, sizeBytes: true } } as const;
 
 const attributionInclude = {
   membershipEvent: {
@@ -75,6 +95,7 @@ function sourceOf(profile: ProfileWithAttribution | null): string {
 
 @Injectable()
 export class LeadMagnetService {
+  private readonly logger = new Logger(LeadMagnetService.name);
   private redis: Redis;
 
   constructor(
@@ -112,7 +133,7 @@ export class LeadMagnetService {
     const channel = await this.prisma.channel.findFirst({ where: { id: data.channelId, workspaceId } });
     if (!channel) throw new BadRequestException('Канал не знайдено в цьому кабінеті');
     const n = this.normalize(data);
-    if (!n.contentUrl && !n.contentText) throw new BadRequestException('Додайте посилання або текст матеріалу');
+    if (!n.contentUrl && !n.contentText && !data.withFile) throw new BadRequestException(NO_MATERIAL_TEXT);
 
     const item = await this.prisma.leadMagnet.create({
       data: {
@@ -125,18 +146,20 @@ export class LeadMagnetService {
         contentText: n.contentText ?? null,
         ...(n.buttonText ? { buttonText: n.buttonText } : {}),
         consentText: n.consentText!,
+        // Без іншого матеріалу подарунок вмикається, коли файл завантажено.
+        ...(data.withFile && !n.contentUrl && !n.contentText ? { isActive: false } : {}),
       },
     });
     return { ...item, botLink: await this.getBotLink(item.slug) };
   }
 
   async update(workspaceId: string, id: string, data: Partial<GiftInput> & { isActive?: boolean }) {
-    const existing = await this.prisma.leadMagnet.findFirst({ where: { id, workspaceId } });
+    const existing = await this.prisma.leadMagnet.findFirst({ where: { id, workspaceId }, include: { file: { select: { id: true } } } });
     if (!existing) throw new NotFoundException('Подарунок не знайдено');
     const n = this.normalize(data);
     const contentUrl = n.contentUrl !== undefined ? n.contentUrl : existing.contentUrl;
     const contentText = n.contentText !== undefined ? n.contentText : existing.contentText;
-    if (!contentUrl && !contentText) throw new BadRequestException('Додайте посилання або текст матеріалу');
+    if (!contentUrl && !contentText && !existing.file) throw new BadRequestException(NO_MATERIAL_TEXT);
 
     const item = await this.prisma.leadMagnet.update({
       where: { id },
@@ -149,6 +172,7 @@ export class LeadMagnetService {
         ...(n.consentText ? { consentText: n.consentText } : {}),
         ...(typeof data.isActive === 'boolean' ? { isActive: data.isActive } : {}),
       },
+      include: { file: fileInfoSelect },
     });
     return { ...item, botLink: await this.getBotLink(item.slug) };
   }
@@ -159,6 +183,7 @@ export class LeadMagnetService {
       include: {
         channel: { select: { id: true, title: true, username: true } },
         _count: { select: { claims: true } },
+        file: fileInfoSelect,
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -260,7 +285,10 @@ export class LeadMagnetService {
 
   /** Кнопка «Отримати»: перевіряємо підписку й видаємо матеріал. Натискання = згода. */
   async handleClaim(telegramUserId: string, slug: string): Promise<BotReply> {
-    const gift = await this.prisma.leadMagnet.findFirst({ where: { slug, isActive: true }, include: { channel: true } });
+    const gift = await this.prisma.leadMagnet.findFirst({
+      where: { slug, isActive: true },
+      include: { channel: true, file: { select: { id: true } } },
+    });
     if (!gift) return { text: 'Цей подарунок більше не доступний.' };
 
     const status = await this.telegram.getMemberStatus(gift.channel.telegramChatId, telegramUserId);
@@ -285,7 +313,11 @@ export class LeadMagnetService {
       },
       select: { id: true },
     });
-    if (existing) return { text: giftDeliveryText(gift, true) };
+    const delivery = (again: boolean): BotReply => ({
+      text: giftDeliveryText({ ...gift, hasFile: Boolean(gift.file) }, again),
+      ...(gift.file ? { fileGiftId: gift.id } : {}),
+    });
+    if (existing) return delivery(true);
 
     const claim = await this.prisma.leadMagnetClaim.create({
       data: {
@@ -309,7 +341,124 @@ export class LeadMagnetService {
       metadata: { claimId: claim.id, subscriberProfileId: profile?.id ?? null },
     });
 
-    return { text: giftDeliveryText(gift) };
+    return delivery(false);
+  }
+
+  // ── S4-03: файл подарунка ──────────────────────────────────────────
+  //
+  // Vercel пропускає не більше ~4.5 МБ за запит, тож файл іде частинами:
+  // start → chunk × N (по порядку) → finish. Частини лежать у Redis до finish.
+
+  private uploadKeys(uploadId: string) {
+    return { meta: `lm_up:${uploadId}:meta`, chunks: `lm_up:${uploadId}:chunks` };
+  }
+
+  private async findGift(workspaceId: string, id: string) {
+    const gift = await this.prisma.leadMagnet.findFirst({ where: { id, workspaceId }, select: { id: true, contentUrl: true, contentText: true } });
+    if (!gift) throw new NotFoundException('Подарунок не знайдено');
+    return gift;
+  }
+
+  private async loadUpload(workspaceId: string, giftId: string, uploadId: string): Promise<UploadMeta> {
+    if (!/^[0-9a-f-]{36}$/.test(uploadId)) throw new BadRequestException('Завантаження не знайдено — почніть заново');
+    const raw = await this.redis.get(this.uploadKeys(uploadId).meta);
+    const meta = raw ? (JSON.parse(raw) as UploadMeta) : null;
+    if (!meta || meta.giftId !== giftId || meta.workspaceId !== workspaceId) {
+      throw new BadRequestException('Завантаження не знайдено або застаріло — почніть заново');
+    }
+    return meta;
+  }
+
+  async startFileUpload(workspaceId: string, giftId: string, input: GiftFileMeta) {
+    await this.findGift(workspaceId, giftId);
+    const meta: UploadMeta = {
+      giftId,
+      workspaceId,
+      fileName: sanitizeGiftFileName(input.fileName),
+      mimeType: input.mimeType.trim().toLowerCase() || 'application/octet-stream',
+      sizeBytes: input.sizeBytes,
+    };
+    const error = validateGiftFileMeta(meta);
+    if (error) throw new BadRequestException(error);
+    const uploadId = randomUUID();
+    await this.redis.set(this.uploadKeys(uploadId).meta, JSON.stringify(meta), 'EX', UPLOAD_TTL_SEC);
+    return { uploadId, chunkSize: GIFT_FILE_CHUNK_BYTES, chunks: giftFileChunkCount(meta.sizeBytes) };
+  }
+
+  /** Повтор уже прийнятої частини (мережа обірвалась після запису) — не помилка. */
+  async appendFileChunk(workspaceId: string, giftId: string, uploadId: string, index: number, base64: string) {
+    const meta = await this.loadUpload(workspaceId, giftId, uploadId);
+    const keys = this.uploadKeys(uploadId);
+    const received = await this.redis.llen(keys.chunks);
+    if (index < received) return { received };
+    if (index > received) throw new BadRequestException('Частини файла прийшли не по порядку — почніть заново');
+    if (index >= giftFileChunkCount(meta.sizeBytes)) throw new BadRequestException('Зайва частина файла');
+
+    const chunk = Buffer.from(base64, 'base64');
+    const isLast = index === giftFileChunkCount(meta.sizeBytes) - 1;
+    const expected = isLast ? meta.sizeBytes - index * GIFT_FILE_CHUNK_BYTES : GIFT_FILE_CHUNK_BYTES;
+    if (chunk.length !== expected) throw new BadRequestException('Частина файла пошкоджена — спробуйте ще раз');
+
+    await this.redis.rpush(keys.chunks, chunk);
+    await this.redis.expire(keys.chunks, UPLOAD_TTL_SEC);
+    return { received: received + 1 };
+  }
+
+  async finishFileUpload(workspaceId: string, giftId: string, uploadId: string) {
+    const meta = await this.loadUpload(workspaceId, giftId, uploadId);
+    const keys = this.uploadKeys(uploadId);
+    const parts = await this.redis.lrangeBuffer(keys.chunks, 0, -1);
+    const data = Buffer.concat(parts);
+    if (parts.length !== giftFileChunkCount(meta.sizeBytes) || data.length !== meta.sizeBytes) {
+      throw new BadRequestException('Файл завантажився не повністю — спробуйте ще раз');
+    }
+
+    // Новий рядок, а не update: видача старого файла, що ще в дорозі, не запише
+    // свій file_id до нового файла.
+    await this.prisma.$transaction([
+      this.prisma.leadMagnetFile.deleteMany({ where: { leadMagnetId: giftId } }),
+      this.prisma.leadMagnetFile.create({
+        data: { leadMagnetId: giftId, fileName: meta.fileName, mimeType: meta.mimeType, sizeBytes: meta.sizeBytes, data },
+      }),
+    ]);
+    await this.redis.del(keys.meta, keys.chunks);
+    await this.audit.log({ workspaceId, action: 'lead_magnet_file_uploaded', entityType: 'lead_magnet', entityId: giftId, metadata: { fileName: meta.fileName, sizeBytes: meta.sizeBytes } });
+    return { fileName: meta.fileName, mimeType: meta.mimeType, sizeBytes: meta.sizeBytes };
+  }
+
+  async removeFile(workspaceId: string, giftId: string) {
+    const gift = await this.findGift(workspaceId, giftId);
+    if (!gift.contentUrl && !gift.contentText) {
+      throw new BadRequestException('Файл — єдиний матеріал подарунка. Спершу додайте посилання чи текст або завантажте інший файл.');
+    }
+    await this.prisma.leadMagnetFile.deleteMany({ where: { leadMagnetId: giftId } });
+    await this.audit.log({ workspaceId, action: 'lead_magnet_file_removed', entityType: 'lead_magnet', entityId: giftId });
+    return { ok: true };
+  }
+
+  /**
+   * Надсилає файл подарунка. Перший раз — байтами з бази, далі за file_id
+   * від Telegram. Якщо file_id перестав працювати (наприклад, змінили бота) —
+   * ще раз байтами.
+   */
+  async sendGiftFile(chatId: number | string, giftId: string): Promise<void> {
+    const file = await this.prisma.leadMagnetFile.findUnique({
+      where: { leadMagnetId: giftId },
+      select: { id: true, telegramFileId: true },
+    });
+    if (!file) return;
+    if (file.telegramFileId) {
+      try {
+        await this.telegram.sendDocument(chatId, { fileId: file.telegramFileId });
+        return;
+      } catch (err) {
+        this.logger.warn(`Gift file_id rejected, re-uploading: ${String(err)}`);
+      }
+    }
+    const full = await this.prisma.leadMagnetFile.findUnique({ where: { id: file.id }, select: { data: true, fileName: true } });
+    if (!full) return;
+    const fileId = await this.telegram.sendDocument(chatId, { data: Buffer.from(full.data), fileName: full.fileName });
+    if (fileId) await this.prisma.leadMagnetFile.updateMany({ where: { id: file.id }, data: { telegramFileId: fileId } });
   }
 
   /** Старий сценарій: людина надіслала слово згоди замість натискання кнопки. */

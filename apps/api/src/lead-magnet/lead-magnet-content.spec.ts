@@ -7,6 +7,11 @@ import {
   giftDeliveryText,
   giftIntroText,
   parseClaimCallback,
+  GIFT_FILE_CHUNK_BYTES,
+  MAX_GIFT_FILE_BYTES,
+  giftFileChunkCount,
+  sanitizeGiftFileName,
+  validateGiftFileMeta,
 } from './lead-magnet-content';
 
 describe('claim callback', () => {
@@ -75,5 +80,37 @@ describe('aggregateClaimsBySource', () => {
   it('sorts by claims first', () => {
     const rows = aggregateClaimsBySource(['A', 'A'], ['B', 'B', 'A']);
     expect(rows.map((r) => r.source)).toEqual(['B', 'A']);
+  });
+});
+
+describe('gift file (S4-03)', () => {
+  it('mentions the file in the delivery text instead of "not added"', () => {
+    const text = giftDeliveryText({ name: 'Гайд', consentText: 'Згода на повідомлення', hasFile: true });
+    expect(text).toContain('Файл');
+    expect(text).not.toContain('не додано');
+  });
+
+  it('validates size, type and dangerous extensions', () => {
+    const ok = { fileName: 'guide.pdf', mimeType: 'application/pdf', sizeBytes: 1000 };
+    expect(validateGiftFileMeta(ok)).toBeNull();
+    expect(validateGiftFileMeta({ ...ok, sizeBytes: 0 })).toMatch(/порожній/);
+    expect(validateGiftFileMeta({ ...ok, sizeBytes: MAX_GIFT_FILE_BYTES + 1 })).toMatch(/20 МБ/);
+    expect(validateGiftFileMeta({ ...ok, fileName: 'setup.EXE' })).toMatch(/Програми/);
+    expect(validateGiftFileMeta({ ...ok, mimeType: 'nonsense' })).toMatch(/тип/);
+  });
+
+  it('cleans file names', () => {
+    expect(sanitizeGiftFileName('C:\\Users\\me\\Гайд "старт".pdf')).toBe('Гайд старт.pdf');
+    expect(sanitizeGiftFileName('../../etc/passwd')).toBe('passwd');
+    expect(sanitizeGiftFileName('')).toBe('file');
+    const long = sanitizeGiftFileName(`${'a'.repeat(200)}.pdf`);
+    expect(long).toHaveLength(120);
+    expect(long.endsWith('.pdf')).toBe(true);
+  });
+
+  it('counts chunks', () => {
+    expect(giftFileChunkCount(1)).toBe(1);
+    expect(giftFileChunkCount(GIFT_FILE_CHUNK_BYTES)).toBe(1);
+    expect(giftFileChunkCount(GIFT_FILE_CHUNK_BYTES + 1)).toBe(2);
   });
 });
