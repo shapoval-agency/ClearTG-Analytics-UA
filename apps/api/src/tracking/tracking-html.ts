@@ -122,7 +122,13 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
   setTimeout(function(){
     identity();
     var mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    if (app && mobile) {
+    // Вбудований браузер Telegram: людина вже в Telegram, тож «дійшов» — факт.
+    // t.me він відкриває сам і закриває браузер, а tg:// лишив би згорнуту смужку.
+    var inTelegram=!!(window.TelegramWebviewProxy||window.TelegramWebview||/Telegram/i.test(navigator.userAgent));
+    if (inTelegram) {
+      ping();
+      location.replace(web);
+    } else if (app && mobile) {
       // S2-10: застосунок відкрився — браузер ховає сторінку. Це і є «дійшов».
       // Якщо за 2,5 с сторінка досі видима — йдемо на t.me без позначки.
       var settled=false;
