@@ -55,8 +55,8 @@ export function AttributionQuality({
           { label: 'Не визначено', count: groups.unknown, color: 'bg-slate-300' },
         ].map((item) => (
           <div key={item.label} className="min-w-0">
-            <p className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-              <span className={`size-2.5 shrink-0 rounded-full ${item.color}`} />
+            <p className={`flex items-start gap-2 text-xs font-semibold leading-4 text-slate-500 ${compact ? 'min-[360px]:min-h-8' : 'sm:min-h-8'}`}>
+              <span className={`mt-[3px] size-2.5 shrink-0 rounded-full ${item.color}`} />
               {item.label}
             </p>
             <p className="mt-1 text-xl font-extrabold tracking-[-0.03em] text-[#102044]">{share(item.count)}</p>
