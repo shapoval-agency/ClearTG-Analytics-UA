@@ -331,10 +331,11 @@ export class TrackingService {
   }
 
   /**
-   * "Видалення" посилання — це деактивація (isActive=false), а НЕ DELETE рядка.
+   * Архівація — це isActive=false, а НЕ DELETE рядка.
    * ClickEvent.trackingLinkId має onDelete: Cascade — фізичне видалення TrackingLink
-   * знищило б усю історію кліків/аналітики по ньому. Деактивована посилання просто
-   * перестає приймати нові кліки (getLinkBySlug кидає 404), історія лишається.
+   * знищило б усю історію кліків/аналітики по ньому.
+   * S2-08: архівоване посилання лише ховається зі списку активних. Перехід за ним
+   * працює й рахується далі, щоб уже запущена реклама не зламалась.
    */
   async setActive(workspaceId: string, id: string, isActive: boolean) {
     const link = await this.prisma.trackingLink.findFirst({ where: { id, workspaceId } });
@@ -378,7 +379,8 @@ export class TrackingService {
         workspace: { select: { privacyPolicyUrl: true } },
       },
     });
-    if (!link || !link.isActive) {
+    // Архівоване (isActive=false) посилання навмисно не відкидаємо: S2-08.
+    if (!link) {
       throw new NotFoundException('Tracking link not found');
     }
     return link;

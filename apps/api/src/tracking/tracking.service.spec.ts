@@ -294,6 +294,17 @@ describe('TrackingService.recordClick', () => {
     expect(clickEventUpdate).not.toHaveBeenCalled();
   });
 
+  it('S2-08: архівоване посилання далі веде в Telegram і рахує клік', async () => {
+    const link = buildFakeLink({ isActive: false });
+    const { service, prisma } = buildService(link);
+
+    const result = await service.recordClick('test-slug', {}, {}, 'shortlink_page', 'SHORTLINK');
+
+    expect(result.channelUnavailable).toBe(false);
+    expect(result.pageContext.telegramUrl).toContain('t.me');
+    expect(prisma.clickEvent.create).toHaveBeenCalled();
+  });
+
   it('редирект із затримкою теж не вимірюється (маячок спрацьовує лише на кнопці)', async () => {
     const link = buildFakeLink({ redirectDelayMs: 3000 });
     const { service, prisma, clickEventUpdate } = buildService(link);

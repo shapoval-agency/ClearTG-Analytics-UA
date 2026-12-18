@@ -10,10 +10,11 @@ export class BotReportScheduler implements OnModuleInit {
 
   async onModuleInit() {
     // Старий fixed 07:00 repeatable job може лишитися в Redis після деплою.
-    // Видаляємо саме його, щоб не запускати dispatcher двічі.
+    // Видаляємо саме його, щоб не запускати dispatcher двічі. BullMQ не завжди
+    // повертає id повторюваної задачі, тому впізнаємо її й за назвою.
     const repeatableJobs = await this.queue.getRepeatableJobs();
     for (const job of repeatableJobs) {
-      if (job.id === 'bot-daily-report-7am') {
+      if (job.id === 'bot-daily-report-7am' || job.name === 'daily-report') {
         await this.queue.removeRepeatableByKey(job.key);
       }
     }
