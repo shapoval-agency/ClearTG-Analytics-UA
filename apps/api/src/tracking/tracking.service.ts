@@ -26,6 +26,18 @@ import { resolveFrontendUrl } from '../common/public-app-url';
 
 export type TrackingPageSource = 'landing_page' | 'shortlink_page';
 
+/**
+ * Автоматичний перехід чекає лише тоді, коли на сторінці є піксель Meta або тег
+ * GA4 (підключені й людина дала згоду): секунди досить, щоб вони спрацювали.
+ * Без них чекати нема чого — людина одразу йде в Telegram.
+ */
+export const AD_TAGS_DELAY_MS = 1000;
+
+export function effectiveRedirectDelayMs(autoRedirect: boolean, adTags: LandingPageContext['adTags']): number {
+  if (!autoRedirect) return 0;
+  return adTags?.metaPixelId || adTags?.ga4MeasurementId ? AD_TAGS_DELAY_MS : 0;
+}
+
 /** Повторні відкриття тим самим браузером у цьому вікні рахуються одним кліком. */
 export const REPEAT_CLICK_WINDOW_MS = 30 * 60 * 1000;
 
@@ -426,7 +438,7 @@ export class TrackingService {
         clickEvent: { id: repeat.clickId },
         pageContext,
         autoRedirect: link.autoRedirect,
-        redirectDelayMs: link.redirectDelayMs,
+        redirectDelayMs: effectiveRedirectDelayMs(link.autoRedirect, pageContext.adTags),
         consent,
         privacyPolicyUrl: link.workspace.privacyPolicyUrl,
         channelUnavailable: false,
@@ -518,7 +530,7 @@ export class TrackingService {
       clickEvent,
       pageContext,
       autoRedirect: link.autoRedirect,
-      redirectDelayMs: link.redirectDelayMs,
+      redirectDelayMs: effectiveRedirectDelayMs(link.autoRedirect, pageContext.adTags),
       consent,
       privacyPolicyUrl: link.workspace.privacyPolicyUrl,
       channelUnavailable: telegramUrl === null,

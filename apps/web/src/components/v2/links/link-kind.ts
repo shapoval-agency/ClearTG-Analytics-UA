@@ -156,22 +156,17 @@ export const DESTINATION_MODE: Record<LinkDestinationKind, 'INVITE_LINK' | 'PUBL
   personal: 'PERSONAL_CHAT',
 };
 
-/** Як відкривати Telegram після кліку: S2-11 (з кнопкою) і S3-13 (швидка сторінка). */
-export type OpenMode = 'instant' | 'fast' | 'button';
-
-/** Затримка швидкої сторінки: досить, щоб теги поставили cookies, і не дратує людину. */
-export const FAST_PAGE_DELAY_MS = 1000;
+/**
+ * Як відкривати Telegram після кліку. «Одразу» — S2-10/S3-13: сервер сам
+ * вирішує, чи чекати ~1 с на піксель Meta і GA4. «Кнопка» — S2-11.
+ */
+export type OpenMode = 'auto' | 'button';
 
 export const OPEN_MODES: Array<{ value: OpenMode; label: string; description: string }> = [
   {
-    value: 'instant',
-    label: 'Миттєво',
-    description: 'Найшвидше: людина одразу потрапляє в Telegram. «Дійшли до Telegram» вимірюється на телефонах, на компʼютерах — ні. Реклама отримує менше даних для зіставлення.',
-  },
-  {
-    value: 'fast',
-    label: 'Через швидку сторінку (~1 с)',
-    description: 'Коротка сторінка з вашим пікселем Meta і тегом GA4 (якщо підключені й людина дала згоду) — точніше зіставлення в рекламі. «Дійшли до Telegram» вимірюється на телефонах. Якщо щось не завантажилось, людина все одно потрапить у Telegram.',
+    value: 'auto',
+    label: 'Одразу в Telegram',
+    description: 'Людина одразу потрапляє в Telegram. Якщо підключені піксель Meta чи GA4 і людина дала згоду, перехід чекає до 1 с, щоб вони спрацювали. «Дійшли до Telegram» вимірюється на телефонах.',
   },
   {
     value: 'button',
@@ -180,15 +175,13 @@ export const OPEN_MODES: Array<{ value: OpenMode; label: string; description: st
   },
 ];
 
-export function openModeOf(link: { autoRedirect?: boolean; redirectDelayMs?: number }): OpenMode {
-  if (link.autoRedirect === false) return 'button';
-  return (link.redirectDelayMs ?? 0) > 0 ? 'fast' : 'instant';
+export function openModeOf(link: { autoRedirect?: boolean }): OpenMode {
+  return link.autoRedirect === false ? 'button' : 'auto';
 }
 
+/** Затримку зберігаємо 0: її визначає сервер на кожен клік. */
 export function openModeSettings(mode: OpenMode): { autoRedirect: boolean; redirectDelayMs: number } {
-  if (mode === 'button') return { autoRedirect: false, redirectDelayMs: 0 };
-  if (mode === 'fast') return { autoRedirect: true, redirectDelayMs: FAST_PAGE_DELAY_MS };
-  return { autoRedirect: true, redirectDelayMs: 0 };
+  return { autoRedirect: mode !== 'button', redirectDelayMs: 0 };
 }
 
 /** Значення полів посилання, які можна змінити без втрати історії (S2-07). */
@@ -263,7 +256,6 @@ export function normalizeTrackingLink(
   }
   const openMode = openModeOf(link);
   if (openMode === 'button') marks.push('перехід у Telegram вимірюється');
-  if (openMode === 'fast') marks.push('швидка сторінка переходу');
 
   const embedScript = `<script src="${appUrl}/cleartg.js" data-slug="${link.slug}" data-app-url="${appUrl}" data-path="${link.publicPath}" defer></script>`;
 

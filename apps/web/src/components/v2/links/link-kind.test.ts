@@ -32,13 +32,12 @@ describe('link-kind', () => {
     expect(row.marks).toContain('перехід у Telegram вимірюється');
   });
 
-  it('S3-13: розпізнає швидку сторінку й переводить режим у налаштування', () => {
+  it('S3-13: колишні «миттєво» і «швидка сторінка» — один режим «Одразу в Telegram»', () => {
     const row = normalizeTrackingLink(api({ autoRedirect: true, redirectDelayMs: 1000 }), 'x');
-    expect(row.editable?.openMode).toBe('fast');
-    expect(row.marks).toContain('швидка сторінка переходу');
-    expect(openModeSettings('fast')).toEqual({ autoRedirect: true, redirectDelayMs: 1000 });
+    expect(row.editable?.openMode).toBe('auto');
+    expect(openModeOf({ autoRedirect: true })).toBe('auto');
+    expect(openModeSettings('auto')).toEqual({ autoRedirect: true, redirectDelayMs: 0 });
     expect(openModeSettings('button')).toEqual({ autoRedirect: false, redirectDelayMs: 0 });
-    expect(openModeOf({ autoRedirect: true, redirectDelayMs: 0 })).toBe('instant');
   });
 
   it('S2-03/S2-05: розпізнає посилання в бота та в особистий акаунт', () => {

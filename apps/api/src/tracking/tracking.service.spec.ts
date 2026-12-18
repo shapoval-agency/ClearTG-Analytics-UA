@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TrackingService } from './tracking.service';
+import { AD_TAGS_DELAY_MS, TrackingService, effectiveRedirectDelayMs } from './tracking.service';
 
 /**
  * Юніт-тести на TrackingService.recordClick — без бази, без Telegram, без
@@ -401,6 +401,23 @@ describe('TrackingService.recordClick', () => {
     expect(inviteLinks.createForClick).toHaveBeenCalledWith(
       expect.objectContaining({ createsJoinRequest: true }),
     );
+  });
+});
+
+describe('effectiveRedirectDelayMs', () => {
+  it('чекає ~1 с лише коли на сторінці є піксель Meta або GA4', () => {
+    expect(effectiveRedirectDelayMs(true, undefined)).toBe(0);
+    expect(effectiveRedirectDelayMs(true, {})).toBe(0);
+    expect(effectiveRedirectDelayMs(true, { metaPixelId: '123' })).toBe(AD_TAGS_DELAY_MS);
+    expect(effectiveRedirectDelayMs(true, { ga4MeasurementId: 'G-1' })).toBe(AD_TAGS_DELAY_MS);
+    expect(effectiveRedirectDelayMs(false, { metaPixelId: '123' })).toBe(0);
+  });
+
+  it('збережена затримка посилання більше не діє: без тегів перехід миттєвий', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example.com');
+    const { service } = buildService(buildFakeLink({ redirectDelayMs: 3000 }));
+    const result = await service.recordClick('test-slug', {}, {}, 'shortlink_page', 'SHORTLINK');
+    expect(result.redirectDelayMs).toBe(0);
   });
 });
 
