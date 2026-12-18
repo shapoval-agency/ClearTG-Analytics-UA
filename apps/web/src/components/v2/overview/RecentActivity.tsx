@@ -35,9 +35,10 @@ export function RecentActivity({ items }: { items: ActivityItem[] }) {
                   <div className="min-w-0">
                     <span className={item.href ? 'font-semibold text-brand-700' : 'font-semibold text-[#102044]'}>{item.label}</span>
                     <p className="truncate text-xs text-slate-400">{item.detail}</p>
+                    <p className="text-xs text-slate-400 sm:hidden">{formatDateUk(item.at)}</p>
                   </div>
                 </div>
-                <span className="text-xs text-slate-400 whitespace-nowrap">{formatDateUk(item.at)}</span>
+                <span className="hidden whitespace-nowrap text-xs text-slate-400 sm:inline">{formatDateUk(item.at)}</span>
               </div>
             );
             return (

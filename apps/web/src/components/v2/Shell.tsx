@@ -71,7 +71,7 @@ export function V2Shell({
           </Link>
 
           {me && (
-            <div className="hidden min-w-0 shrink-0 lg:block lg:w-[160px] xl:w-[210px]">
+            <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none lg:shrink-0 xl:w-[210px]">
               {adminView ? (
                 <p className="truncate text-sm font-medium text-white" title={adminView.name}>
                   {adminView.name}
@@ -124,7 +124,7 @@ export function V2Shell({
               className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-100/80 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <ArrowSquareOut size={16} aria-hidden="true" />
-              <span className="whitespace-nowrap lg:hidden 2xl:inline">Старий кабінет</span>
+              <span className="hidden whitespace-nowrap sm:inline lg:hidden 2xl:inline">Старий кабінет</span>
             </Link>
             {me?.user.email && (
               <div className="hidden items-center gap-2 xl:flex" title={me.user.email}>
@@ -134,7 +134,7 @@ export function V2Shell({
                 <span className="hidden max-w-48 truncate text-sm text-blue-50 2xl:inline">{me.user.email}</span>
               </div>
             )}
-            <form action={logoutAction} className="hidden shrink-0 lg:block">
+            <form action={logoutAction} className="shrink-0">
               <button
                 type="submit"
                 aria-label="Вийти"
