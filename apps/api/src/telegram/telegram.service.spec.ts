@@ -152,3 +152,74 @@ describe('TelegramService.handleJoinRequest (S2-14 / S2-15)', () => {
     expect(prisma.webhookEventRaw.create).not.toHaveBeenCalled();
   });
 });
+
+describe('TelegramService.refreshStaleBotRights', () => {
+  function buildRightsService(channels: Array<{ id: string; telegramChatId: string }>, member: Record<string, unknown>) {
+    const prisma = {
+      channel: {
+        findMany: vi.fn().mockResolvedValue(channels),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    };
+    const logger = { warn: vi.fn(), error: vi.fn(), log: vi.fn() };
+    const service = new TelegramService(
+      prisma as never,
+      logger as never,
+      { get: vi.fn() } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    (service as unknown as { bot: unknown }).bot = {
+      api: {
+        getMe: vi.fn().mockResolvedValue({ id: 777 }),
+        getChatMember: vi.fn().mockResolvedValue(member),
+      },
+    };
+    return { service, prisma };
+  }
+
+  it('перевіряє лише активні канали зі збереженою проблемою', async () => {
+    const { service, prisma } = buildRightsService([], { status: 'administrator', can_invite_users: true });
+
+    await service.refreshStaleBotRights();
+
+    expect(prisma.channel.findMany.mock.calls[0][0].where).toEqual({
+      isActive: true,
+      OR: [{ botIsAdmin: false }, { botCanInviteUsers: false }],
+    });
+    expect(prisma.channel.update).not.toHaveBeenCalled();
+  });
+
+  it('знімає застарілий жовтий статус, коли право в Telegram є', async () => {
+    const { service, prisma } = buildRightsService(
+      [{ id: 'ch_1', telegramChatId: '-100123' }],
+      { status: 'administrator', can_invite_users: true, can_manage_chat: true },
+    );
+
+    const count = await service.refreshStaleBotRights();
+
+    expect(count).toBe(1);
+    expect(prisma.channel.update).toHaveBeenCalledWith({
+      where: { id: 'ch_1' },
+      data: expect.objectContaining({ botIsAdmin: true, botCanInviteUsers: true, botStatusCheckedAt: expect.any(Date) }),
+    });
+  });
+
+  it('залишає проблему, якщо права справді немає', async () => {
+    const { service, prisma } = buildRightsService(
+      [{ id: 'ch_1', telegramChatId: '-100123' }],
+      { status: 'administrator', can_invite_users: false },
+    );
+
+    await service.refreshStaleBotRights();
+
+    expect(prisma.channel.update).toHaveBeenCalledWith({
+      where: { id: 'ch_1' },
+      data: expect.objectContaining({ botIsAdmin: true, botCanInviteUsers: false }),
+    });
+  });
+});

@@ -81,6 +81,7 @@ export class TelegramService implements OnModuleInit {
     });
 
     this.setupHandlers();
+    void this.refreshStaleBotRights();
 
     const staging = this.config.get<string>('STAGING_MODE') === 'true';
     const usePolling = this.config.get<string>('TELEGRAM_USE_POLLING') !== 'false';
@@ -828,6 +829,44 @@ export class TelegramService implements OnModuleInit {
       return member.status === 'administrator' || member.status === 'creator';
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Канали, підключені до появи поля `botCanInviteUsers`, лишились у БД з
+   * false і жодного разу не перевірялись, а пропущена подія my_chat_member
+   * теж залишає старе значення. Тоді «Огляд» і «Канали» показують жовтий
+   * статус, хоча права в бота є. На старті API перевіряємо в Telegram лише
+   * активні канали зі збереженою проблемою; робочі не чіпаємо.
+   */
+  async refreshStaleBotRights(): Promise<number> {
+    if (!this.bot) return 0;
+    try {
+      const channels = await this.prisma.channel.findMany({
+        where: { isActive: true, OR: [{ botIsAdmin: false }, { botCanInviteUsers: false }] },
+        select: { id: true, telegramChatId: true },
+      });
+      for (const channel of channels) {
+        const permissions = await this.getBotPermissions(channel.telegramChatId);
+        await this.prisma.channel.update({
+          where: { id: channel.id },
+          data: {
+            botIsAdmin: permissions.isAdmin,
+            botCanInviteUsers: permissions.canInviteUsers,
+            botStatusCheckedAt: new Date(),
+          },
+        });
+      }
+      if (channels.length > 0) {
+        this.logger.log(`Перевірено права бота в ${channels.length} каналах зі збереженою проблемою`, 'Telegram');
+      }
+      return channels.length;
+    } catch (err) {
+      this.logger.warn(
+        `Не вдалося оновити права бота: ${err instanceof Error ? err.message : String(err)}`,
+        'Telegram',
+      );
+      return 0;
     }
   }
 
