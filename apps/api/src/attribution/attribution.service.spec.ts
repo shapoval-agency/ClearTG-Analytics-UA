@@ -119,4 +119,36 @@ describe('AttributionService.attributeMembership', () => {
     expect(result?.clickEventId).toBe('click_exact');
     expect(prisma.clickEvent.findUnique).toHaveBeenCalledWith({ where: { id: 'click_exact' } });
   });
+
+  it('S1-10: шукає кандидатів лише за 3 доби і без уже зарахованих кліків', async () => {
+    const subscribedAt = new Date('2026-10-30T10:00:00.000Z');
+    const findMany = vi.fn().mockResolvedValue([]);
+    const prisma = {
+      membershipEvent: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'membership_2',
+          workspaceId: 'ws_1',
+          channelId: 'ch_1',
+          eventType: 'SUBSCRIBE',
+          occurredAt: subscribedAt,
+          channel: { id: 'ch_1' },
+        }),
+      },
+      inviteLink: { findUnique: vi.fn() },
+      campaign: { findUnique: vi.fn(), findFirst: vi.fn().mockResolvedValue({ attributionWindowMinutes: 10080 }) },
+      clickEvent: { findMany, findUnique: vi.fn() },
+      attribution: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'attr_2', ...data })),
+      },
+    };
+    const audit = { log: vi.fn().mockResolvedValue(undefined) };
+    const service = new AttributionService(prisma as never, audit as never);
+
+    const result = await service.attributeMembership('membership_2', null);
+
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.attributions).toEqual({ none: {} });
+    expect(where.clickedAt.gte).toEqual(new Date(subscribedAt.getTime() - 3 * 24 * 60 * 60 * 1000));
+    expect(result?.attributionType).toBe('ORGANIC');
+  });
 });
