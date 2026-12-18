@@ -21,7 +21,7 @@ import { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
 import { UpdateTrackingLinkDto } from './dto/update-tracking-link.dto';
 import { BulkCreateTrackingLinksDto } from './dto/bulk-create-tracking-links.dto';
 import { Prisma } from '@cleartg/database';
-import type { LandingPageContext } from './tracking-html';
+import { telegramAppUrl, type LandingPageContext } from './tracking-html';
 import { resolveFrontendUrl } from '../common/public-app-url';
 
 export type TrackingPageSource = 'landing_page' | 'shortlink_page';
@@ -40,6 +40,12 @@ export interface RecordClickResult {
    */
   channelUnavailable: boolean;
   channelTitle: string;
+  /**
+   * S2-10 без кнопки: телефон у режимі з автоматичним переходом. Замість
+   * редиректу віддаємо порожню сторінку, яка одразу відкриває застосунок
+   * Telegram і фіксує, що він відкрився (сторінка стала прихованою).
+   */
+  measurePhoneReach: boolean;
 }
 
 type LinkInput = Pick<
@@ -408,6 +414,7 @@ export class TrackingService {
     const clickIds = extractClickIds(query);
     const consent = parseConsentFromQuery(query);
     const ua = headers.userAgent ? parseUserAgent(headers.userAgent) : null;
+    const isPhone = ua?.device === 'mobile' || ua?.device === 'tablet';
 
     const clickEvent = await this.prisma.clickEvent.create({
       data: {
@@ -436,10 +443,11 @@ export class TrackingService {
         browser: ua?.browser,
         device: ua?.device,
         os: ua?.os,
-        // S2-10/S2-11: перехід у Telegram підтверджує лише натискання кнопки на
-        // сторінці. При автоматичному редиректі (миттєвому чи із затримкою) це
-        // не вимірюється — такий клік не входить у частку «дійшли».
-        reachTracked: !link.autoRedirect,
+        // S2-10/S2-11: перехід у Telegram підтверджує натискання кнопки на
+        // сторінці, а на телефоні — ще й автоматичне відкриття застосунку.
+        // На компʼютері автоматичний перехід не вимірюється — такий клік не
+        // входить у частку «дійшли».
+        reachTracked: !link.autoRedirect || isPhone,
         consentSnapshot: consent as object,
       },
     });
@@ -474,6 +482,16 @@ export class TrackingService {
       });
     }
 
+    const measurePhoneReach =
+      link.autoRedirect && isPhone && telegramUrl !== null && telegramAppUrl(telegramUrl) !== null;
+    if (link.autoRedirect && isPhone && telegramUrl !== null && !measurePhoneReach) {
+      // Адресу застосунку не впізнали — підемо звичайним редиректом, без виміру.
+      await this.prisma.clickEvent.update({
+        where: { id: clickEvent.id },
+        data: { reachTracked: false },
+      });
+    }
+
     return {
       clickEvent,
       pageContext,
@@ -483,6 +501,7 @@ export class TrackingService {
       privacyPolicyUrl: link.workspace.privacyPolicyUrl,
       channelUnavailable: telegramUrl === null,
       channelTitle: link.channel.title,
+      measurePhoneReach,
     };
   }
 

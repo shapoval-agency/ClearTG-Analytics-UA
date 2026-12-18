@@ -123,8 +123,14 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
     identity();
     var mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (app && mobile) {
+      // S2-10: застосунок відкрився — браузер ховає сторінку. Це і є «дійшов».
+      // Якщо за 2,5 с сторінка досі видима — йдемо на t.me без позначки.
+      var settled=false;
+      var reached=function(){ if (settled) return; settled=true; ping(); };
+      document.addEventListener('visibilitychange', function(){ if (document.hidden) reached(); });
+      window.addEventListener('pagehide', reached);
       location.href=app;
-      setTimeout(function(){ if (!document.hidden) location.replace(web); }, 2500);
+      setTimeout(function(){ if (!document.hidden && !settled) { settled=true; location.replace(web); } }, 2500);
     } else {
       location.replace(web);
     }
@@ -171,6 +177,13 @@ export function telegramAppUrl(httpsUrl: string): string | null {
   const enc = encodeURIComponent;
   if (first.startsWith('+')) return `tg://join?invite=${enc(first.slice(1))}`;
   if (first === 'joinchat' && second) return `tg://join?invite=${enc(second)}`;
+  // Допис приватного каналу: t.me/c/<id>/<post>.
+  if (first === 'c' && second && /^\d+$/.test(second)) {
+    const post = parts[2];
+    return post && /^\d+$/.test(post)
+      ? `tg://privatepost?channel=${second}&post=${post}`
+      : null;
+  }
   if (!/^[a-zA-Z][a-zA-Z0-9_]{3,}$/.test(first)) return null;
   const params = new URLSearchParams({ domain: first });
   if (second && /^\d+$/.test(second)) params.set('post', second);

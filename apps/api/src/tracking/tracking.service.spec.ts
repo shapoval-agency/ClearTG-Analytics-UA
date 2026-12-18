@@ -294,6 +294,32 @@ describe('TrackingService.recordClick', () => {
     expect(clickEventUpdate).not.toHaveBeenCalled();
   });
 
+  it('S2-10: телефон у миттєвому режимі — перехід вимірюється без кнопки', async () => {
+    const link = buildFakeLink();
+    const { service, prisma } = buildService(link);
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+    const result = await service.recordClick('test-slug', {}, { userAgent: iphone }, 'shortlink_page', 'SHORTLINK');
+
+    expect(result.measurePhoneReach).toBe(true);
+    expect(prisma.clickEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ reachTracked: true }),
+    }));
+  });
+
+  it('S2-10: компʼютер у миттєвому режимі — як і раніше, без виміру', async () => {
+    const link = buildFakeLink();
+    const { service, prisma } = buildService(link);
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
+
+    const result = await service.recordClick('test-slug', {}, { userAgent: mac }, 'shortlink_page', 'SHORTLINK');
+
+    expect(result.measurePhoneReach).toBe(false);
+    expect(prisma.clickEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ reachTracked: false }),
+    }));
+  });
+
   it('S2-08: архівоване посилання далі веде в Telegram і рахує клік', async () => {
     const link = buildFakeLink({ isActive: false });
     const { service, prisma } = buildService(link);
