@@ -55,6 +55,10 @@ function buildService(link: ReturnType<typeof buildFakeLink>) {
     clickEvent: {
       create: vi.fn().mockResolvedValue({ id: 'click_1' }),
       update: clickEventUpdate,
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
+    inviteLink: {
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     consentEvent: {
       create: vi.fn().mockResolvedValue({ id: 'consent_1' }),
@@ -397,6 +401,72 @@ describe('TrackingService.recordClick', () => {
     expect(inviteLinks.createForClick).toHaveBeenCalledWith(
       expect.objectContaining({ createsJoinRequest: true }),
     );
+  });
+});
+
+describe('TrackingService.recordClick — повторні відкриття', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example.com');
+  });
+
+  const perClickLink = () => buildFakeLink({
+    usePerClickInvite: true,
+    channel: { title: 'Private', username: null, telegramChatId: '-1000000000004', botIsAdmin: true, joinRequestsEnabled: false },
+  });
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+  it('той самий браузер за 30 хв — той самий клік і те саме запрошення', async () => {
+    const { service, prisma, inviteLinks } = buildService(perClickLink());
+    prisma.clickEvent.findFirst.mockResolvedValue({ id: 'click_prev', reachTracked: true });
+    prisma.inviteLink.findFirst.mockResolvedValue({
+      telegramInviteLink: 'https://t.me/+prev', isRevoked: false, _count: { membershipEvents: 0 },
+    });
+
+    const result = await service.recordClick('test-slug', {}, { userAgent: iphone, priorClickId: 'click_prev' }, 'shortlink_page', 'SHORTLINK');
+
+    expect(result.clickEvent.id).toBe('click_prev');
+    expect(result.pageContext.telegramUrl).toBe('https://t.me/+prev');
+    expect(result.measurePhoneReach).toBe(true);
+    expect(prisma.clickEvent.create).not.toHaveBeenCalled();
+    expect(inviteLinks.createForClick).not.toHaveBeenCalled();
+    expect(prisma.clickEvent.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'click_prev', trackingLinkId: 'link_1' }),
+    }));
+  });
+
+  it('за запрошенням уже вступили — це новий клік із новим запрошенням', async () => {
+    const { service, prisma, inviteLinks } = buildService(perClickLink());
+    prisma.clickEvent.findFirst.mockResolvedValue({ id: 'click_prev', reachTracked: true });
+    prisma.inviteLink.findFirst.mockResolvedValue({
+      telegramInviteLink: 'https://t.me/+prev', isRevoked: false, _count: { membershipEvents: 1 },
+    });
+    inviteLinks.createForClick.mockResolvedValue({ telegramInviteLink: 'https://t.me/+new' });
+
+    const result = await service.recordClick('test-slug', {}, { priorClickId: 'click_prev' }, 'shortlink_page', 'SHORTLINK');
+
+    expect(prisma.clickEvent.create).toHaveBeenCalled();
+    expect(result.pageContext.telegramUrl).toBe('https://t.me/+new');
+  });
+
+  it('старший за 30 хв або чужий клік не знайдено — новий клік', async () => {
+    const { service, prisma } = buildService(buildFakeLink());
+
+    const result = await service.recordClick('test-slug', {}, { priorClickId: 'click_old' }, 'shortlink_page', 'SHORTLINK');
+
+    expect(result.clickEvent.id).toBe('click_1');
+    expect(prisma.clickEvent.create).toHaveBeenCalled();
+  });
+
+  it('посилання без одноразових запрошень — повтор теж той самий клік', async () => {
+    const { service, prisma } = buildService(buildFakeLink());
+    prisma.clickEvent.findFirst.mockResolvedValue({ id: 'click_prev', reachTracked: false });
+
+    const result = await service.recordClick('test-slug', {}, { priorClickId: 'click_prev' }, 'shortlink_page', 'SHORTLINK');
+
+    expect(result.clickEvent.id).toBe('click_prev');
+    expect(result.pageContext.telegramUrl).toContain('t.me/testchannel');
+    expect(prisma.clickEvent.create).not.toHaveBeenCalled();
+    expect(prisma.consentEvent.create).not.toHaveBeenCalled();
   });
 });
 
