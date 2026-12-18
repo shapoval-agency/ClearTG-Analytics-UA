@@ -107,7 +107,7 @@ export function LinkBuilder({
   const [botConnectionId, setBotConnectionId] = useState(
     initial?.botConnectionId || activeBots[0]?.id || '',
   );
-  const [openMode, setOpenMode] = useState<OpenMode>(initial?.openMode ?? 'instant');
+  const [openMode, setOpenMode] = useState<OpenMode>(initial?.openMode ?? 'auto');
   const [bulk, setBulk] = useState(false);
   const [bulkText, setBulkText] = useState('');
 
