@@ -53,6 +53,11 @@ describe('renderRedirectPage', () => {
     expect(html).toContain('/api/tracking/open/');
   });
 
+  it('inside Telegram in-app browser goes to t.me and counts as reached', () => {
+    expect(html).toContain('window.TelegramWebviewProxy');
+    expect(html).toMatch(/if \(inTelegram\) \{\s*ping\(\);\s*location\.replace\(web\);/);
+  });
+
   it('tries the app first on phones and falls back to t.me', () => {
     expect(html).toContain('"tg://join?invite=invite123"');
     expect(html).toContain('location.replace(web)');
