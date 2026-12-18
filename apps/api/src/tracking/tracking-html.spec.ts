@@ -13,6 +13,11 @@ describe('telegramAppUrl', () => {
     expect(telegramAppUrl('https://t.me/cleartg_bot?start=lm_abc')).toBe('tg://resolve?domain=cleartg_bot&start=lm_abc');
   });
 
+  it('maps private channel posts to tg://privatepost', () => {
+    expect(telegramAppUrl('https://t.me/c/3955491032/3')).toBe('tg://privatepost?channel=3955491032&post=3');
+    expect(telegramAppUrl('https://t.me/c/3955491032')).toBeNull();
+  });
+
   it('returns null for anything it does not recognise', () => {
     expect(telegramAppUrl('https://example.com/x')).toBeNull();
     expect(telegramAppUrl('http://t.me/channel')).toBeNull();
@@ -40,6 +45,12 @@ describe('renderRedirectPage', () => {
     expect(html).toContain('visibility: hidden');
     expect(html).toContain('animation: reveal 0.2s ease 4s forwards');
     expect(html).not.toContain('Відкриваємо Telegram');
+  });
+
+  it('S2-10: on phones records reach when the app hides the page', () => {
+    expect(html).toContain("addEventListener('visibilitychange'");
+    expect(html).toContain("addEventListener('pagehide'");
+    expect(html).toContain('/api/tracking/open/');
   });
 
   it('tries the app first on phones and falls back to t.me', () => {

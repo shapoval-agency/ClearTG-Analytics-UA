@@ -129,6 +129,12 @@ function respondToClick(result: RecordClickResult, reply: TrackingReply): string
     return renderChannelUnavailablePage(result.channelTitle);
   }
 
+  // Телефон: порожня сторінка одразу відкриває застосунок і фіксує, що він
+  // відкрився. Людина бачить те саме, що й при редиректі, — одразу Telegram.
+  if (autoRedirect && result.measurePhoneReach) {
+    return renderRedirectPage(pageContext, Math.ceil(redirectDelayMs / 1000));
+  }
+
   if (autoRedirect && redirectDelayMs === 0) {
     reply.redirect(302, pageContext.telegramUrl);
     return undefined;
