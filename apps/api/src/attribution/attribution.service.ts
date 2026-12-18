@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { attributeSubscription, confidenceLabel, kyivDateRange } from '@cleartg/shared';
+import { attributeSubscription, confidenceLabel, kyivDateRange, PROBABILISTIC_WINDOW_MINUTES } from '@cleartg/shared';
 import { AttributionType, Prisma } from '@cleartg/database';
 
 @Injectable()
@@ -30,13 +30,18 @@ export class AttributionService {
         });
 
     const windowMinutes = campaign?.attributionWindowMinutes ?? 10080;
-    const windowStart = new Date(event.occurredAt.getTime() - windowMinutes * 60 * 1000);
+    // Розрахункові кандидати шукаємо лише у 3-добовому вікні (S1-10); точний
+    // клік нижче береться окремо й живе у вікні кампанії.
+    const candidateWindowMinutes = Math.min(windowMinutes, PROBABILISTIC_WINDOW_MINUTES);
+    const windowStart = new Date(event.occurredAt.getTime() - candidateWindowMinutes * 60 * 1000);
 
     const [recentClicks, exactInviteClick] = await Promise.all([
       this.prisma.clickEvent.findMany({
         where: {
           channelId: event.channelId,
           clickedAt: { gte: windowStart, lte: event.occurredAt },
+          // Один клік — щонайбільше одна підписка: зарахований клік не віддаємо ще раз.
+          attributions: { none: {} },
         },
         orderBy: { clickedAt: 'desc' },
         take: 50,

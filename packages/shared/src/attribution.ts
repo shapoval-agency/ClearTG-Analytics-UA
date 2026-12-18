@@ -54,6 +54,13 @@ export interface AttributionResult {
   attributionWindowMinutes: number;
 }
 
+/**
+ * Вікно розрахункової атрибуції (S1-10): клік без персонального invite-посилання
+ * може бути джерелом підписки лише протягом 3 діб. Вікно кампанії може зробити
+ * його коротшим, але не довшим. Точний клік (крок 1) живе у вікні кампанії.
+ */
+export const PROBABILISTIC_WINDOW_MINUTES = 3 * 24 * 60;
+
 function minutesBetween(a: Date, b: Date): number {
   return Math.abs(a.getTime() - b.getTime()) / (1000 * 60);
 }
@@ -74,6 +81,8 @@ export function attributeSubscription(input: AttributionInput): AttributionResul
     inviteLinkUsed,
     recentClicks,
   } = input;
+
+  const probabilisticWindowMinutes = Math.min(attributionWindowMinutes, PROBABILISTIC_WINDOW_MINUTES);
 
   const base = {
     attributionWindowMinutes,
@@ -124,7 +133,7 @@ export function attributeSubscription(input: AttributionInput): AttributionResul
         c.campaignId &&
         inviteLinkUsed.campaignId &&
         c.campaignId === inviteLinkUsed.campaignId &&
-        withinWindow(c.clickedAt, subscribedAt, attributionWindowMinutes),
+        withinWindow(c.clickedAt, subscribedAt, probabilisticWindowMinutes),
     );
 
     if (campaignClicks.length > 0) {
@@ -136,6 +145,7 @@ export function attributeSubscription(input: AttributionInput): AttributionResul
         ...base,
         attributionType: 'CAMPAIGN_INVITE',
         confidenceScore: 0.82,
+        attributionWindowMinutes: probabilisticWindowMinutes,
         reason: 'Campaign invite link used; matched to nearest click in same campaign',
         clickEventId: best.id,
         campaignId: best.campaignId,
@@ -155,19 +165,34 @@ export function attributeSubscription(input: AttributionInput): AttributionResul
     }
   }
 
-  // 3. Probabilistic: nearest click in window
+  // 3. Probabilistic: клік у 3-добовому вікні.
+  // Кліки, вже зараховані іншим підпискам, сюди не потрапляють: їх відсіює
+  // AttributionService, тож один клік дає щонайбільше одну підписку.
   const eligibleClicks = recentClicks
     .filter(
       (c) =>
         couldHaveReachedTelegram(c) &&
-        withinWindow(c.clickedAt, subscribedAt, attributionWindowMinutes),
+        withinWindow(c.clickedAt, subscribedAt, probabilisticWindowMinutes),
     )
     .sort((a, b) => minutesBetween(a.clickedAt, subscribedAt) - minutesBetween(b.clickedAt, subscribedAt));
+
+  // S1-10: «неоднозначні випадки не вгадуються». Якщо кандидати ведуть на
+  // різні посилання, обрати одне з них означало б вигадати джерело.
+  const candidateLinks = new Set(eligibleClicks.map((c) => c.trackingLinkId));
+  if (candidateLinks.size > 1) {
+    return {
+      ...base,
+      attributionWindowMinutes: probabilisticWindowMinutes,
+      attributionType: 'UNKNOWN',
+      confidenceScore: 0.1,
+      reason: `Ambiguous: ${eligibleClicks.length} candidate clicks from ${candidateLinks.size} different tracking links in window — source not guessed`,
+    };
+  }
 
   if (eligibleClicks.length > 0) {
     const best = eligibleClicks[0];
     const minutesAgo = minutesBetween(best.clickedAt, subscribedAt);
-    const windowRatio = minutesAgo / attributionWindowMinutes;
+    const windowRatio = minutesAgo / probabilisticWindowMinutes;
 
     let confidence: number;
     if (windowRatio < 0.05) confidence = 0.72;
@@ -181,6 +206,7 @@ export function attributeSubscription(input: AttributionInput): AttributionResul
 
     return {
       ...base,
+      attributionWindowMinutes: probabilisticWindowMinutes,
       attributionType: 'PROBABILISTIC',
       confidenceScore: confidence,
       reason: `Probabilistic match: nearest click ${Math.round(minutesAgo)} min before subscription (${eligibleClicks.length} candidates)`,
