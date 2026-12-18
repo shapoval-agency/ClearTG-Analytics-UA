@@ -127,14 +127,14 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
     var inTelegram=!!(window.TelegramWebviewProxy||window.TelegramWebview||/Telegram/i.test(navigator.userAgent));
     if (inTelegram) {
       ping('inapp');
+      // Закривати вкладку скриптом не пробуємо: смужку це не прибирало, а браузер
+      // Telegram на iPhone після нього не давав закрити вкладку.
       location.replace(web);
-      // Telegram на iOS згортає свій браузер у смужку; пробуємо закрити його.
-      setTimeout(closePage, 600);
     } else if (app && mobile) {
       // S2-10: застосунок відкрився — браузер ховає сторінку. Це і є «дійшов».
       // Якщо за 2,5 с сторінка досі видима — йдемо на t.me без позначки.
       var settled=false;
-      var reached=function(){ if (settled) return; settled=true; ping('app'); setTimeout(closePage, 300); };
+      var reached=function(){ if (settled) return; settled=true; ping('app'); };
       document.addEventListener('visibilitychange', function(){ if (document.hidden) reached(); });
       window.addEventListener('pagehide', reached);
       location.href=app;
@@ -148,8 +148,6 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
 (function(){
   var api='${api}', clickId='${clickId}';
   function ping(via){ try { navigator.sendBeacon(api+'/api/tracking/open/'+clickId+(via?'?via='+via:'')); } catch(e) {} }
-  // Звичайний браузер ігнорує window.close() для сторінки, яку відкрила людина.
-  function closePage(){ try { window.close(); } catch(e) {} }
   function cookie(n){ var m=document.cookie.match('(?:^|; )'+n+'=([^;]*)'); return m?decodeURIComponent(m[1]):null; }
   function identity(){
     try {

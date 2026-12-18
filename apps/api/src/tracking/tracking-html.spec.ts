@@ -55,8 +55,9 @@ describe('renderRedirectPage', () => {
 
   it('inside Telegram in-app browser goes to t.me and counts as reached', () => {
     expect(html).toContain('window.TelegramWebviewProxy');
-    expect(html).toMatch(/if \(inTelegram\) \{\s*ping\('inapp'\);\s*location\.replace\(web\);/);
-    expect(html).toContain('window.close()');
+    expect(html).toMatch(/if \(inTelegram\) \{\s*ping\('inapp'\);[^}]*location\.replace\(web\);/);
+    // window.close() ламав браузер Telegram на iPhone: вкладку не можна було закрити.
+    expect(html).not.toContain('window.close');
   });
 
   it('tries the app first on phones and falls back to t.me', () => {
