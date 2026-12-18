@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Patch, Post, Delete, Body, Req, Res, Header, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Param, Patch, Post, Delete, Body, Req, Res, Header, NotFoundException, Query, Logger } from '@nestjs/common';
 import { getPublicLinkPath, type LinkMode } from '@cleartg/shared';
 
 type TrackingReply = {
@@ -29,6 +29,8 @@ type RequestWithMeta = {
   headers: Record<string, string>;
   ip?: string;
 };
+
+const reachLogger = new Logger('Tracking');
 
 const LINK_PREVIEW_USER_AGENT =
   /bot\b|crawler|spider|facebookexternalhit|slack-imgproxy|discordbot|whatsapp|skypeuripreview|viber|vkshare|linkpreview|embedly|iframely/i;
@@ -318,7 +320,11 @@ export class TrackingOpenController {
   constructor(private tracking: TrackingService) {}
 
   @Post('open/:clickId')
-  openTelegram(@Param('clickId') clickId: string) {
+  openTelegram(@Param('clickId') clickId: string, @Query('via') via?: string) {
+    // Службова мітка шляху, яким сторінка відкрила Telegram: лише в журнал.
+    if (via === 'inapp' || via === 'app' || via === 'button') {
+      reachLogger.log(`reach via=${via} click=${clickId}`);
+    }
     return this.tracking.recordTelegramOpen(clickId);
   }
 
