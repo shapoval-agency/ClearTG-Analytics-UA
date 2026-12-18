@@ -7,7 +7,7 @@ const LEVEL_NAMES = ['Джерело', 'Кампанія', 'Креатив'] as 
 
 function Metrics({ node }: { node: BreakdownNode }) {
   return (
-    <dl className="grid grid-cols-4 gap-2 text-right text-sm tabular-nums sm:min-w-[360px]">
+    <dl className="grid grid-cols-[1fr_1.5fr_1fr_1fr] gap-2 text-right text-sm tabular-nums sm:min-w-[360px]">
       <div><dt className="text-[11px] text-slate-400">Кліки</dt><dd className="font-semibold">{node.clicks}</dd></div>
       <div>
         <dt className="text-[11px] text-slate-400">Дійшли</dt>

@@ -29,7 +29,11 @@ export function ReachCell({
   if (compact) {
     return (
       <span title={partial ? `Виміряно ${reach.tracked} з ${row.clicks} кліків` : undefined}>
-        {row.reached} · {formatPercentUk(reach.rate)}
+        <span className="whitespace-nowrap">{row.reached} · {formatPercentUk(reach.rate)}</span>
+        {/* На телефоні підказки (title) не видно: без цього рядка «14 кліків, 13 · 100%» виглядає як помилка. */}
+        {partial && (
+          <span className="block text-[11px] font-normal leading-4 text-slate-400">з {reach.tracked} виміряних</span>
+        )}
       </span>
     );
   }
