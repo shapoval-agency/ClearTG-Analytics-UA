@@ -126,13 +126,15 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
     // t.me він відкриває сам і закриває браузер, а tg:// лишив би згорнуту смужку.
     var inTelegram=!!(window.TelegramWebviewProxy||window.TelegramWebview||/Telegram/i.test(navigator.userAgent));
     if (inTelegram) {
-      ping();
+      ping('inapp');
       location.replace(web);
+      // Telegram на iOS згортає свій браузер у смужку; пробуємо закрити його.
+      setTimeout(closePage, 600);
     } else if (app && mobile) {
       // S2-10: застосунок відкрився — браузер ховає сторінку. Це і є «дійшов».
       // Якщо за 2,5 с сторінка досі видима — йдемо на t.me без позначки.
       var settled=false;
-      var reached=function(){ if (settled) return; settled=true; ping(); };
+      var reached=function(){ if (settled) return; settled=true; ping('app'); setTimeout(closePage, 300); };
       document.addEventListener('visibilitychange', function(){ if (document.hidden) reached(); });
       window.addEventListener('pagehide', reached);
       location.href=app;
@@ -145,7 +147,9 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
   return `<script>
 (function(){
   var api='${api}', clickId='${clickId}';
-  function ping(){ try { navigator.sendBeacon(api+'/api/tracking/open/'+clickId); } catch(e) {} }
+  function ping(via){ try { navigator.sendBeacon(api+'/api/tracking/open/'+clickId+(via?'?via='+via:'')); } catch(e) {} }
+  // Звичайний браузер ігнорує window.close() для сторінки, яку відкрила людина.
+  function closePage(){ try { window.close(); } catch(e) {} }
   function cookie(n){ var m=document.cookie.match('(?:^|; )'+n+'=([^;]*)'); return m?decodeURIComponent(m[1]):null; }
   function identity(){
     try {
@@ -158,7 +162,7 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
       navigator.sendBeacon(api+'/api/tracking/identity/'+clickId, new Blob([JSON.stringify(d)], {type:'application/json'}));
     } catch(e) {}
   }
-  document.querySelectorAll('a.cta').forEach(function(a){ a.addEventListener('click', function(){ identity(); ping(); }); });
+  document.querySelectorAll('a.cta').forEach(function(a){ a.addEventListener('click', function(){ identity(); ping('button'); }); });
   ${go}
 })();
 </script>`;
