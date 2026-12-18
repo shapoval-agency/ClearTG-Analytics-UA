@@ -20,7 +20,7 @@ import {
   renderLinkNotFoundPage,
   renderTrackingPreviewPage,
 } from './tracking-html';
-import type { RecordClickResult } from './tracking.service';
+import { REPEAT_CLICK_WINDOW_MS, type RecordClickResult } from './tracking.service';
 
 type RequestWithMeta = {
   method?: string;
@@ -38,8 +38,8 @@ const LINK_PREVIEW_USER_AGENT =
 /**
  * Preview crawlers and browser prefetches request the public URL before the
  * person actually opens it. Counting those GETs turns one desktop transition
- * into two clicks. We only exclude explicit preview/prefetch signals; a second
- * real navigation (even from the same device) remains a real click per the ТЗ.
+ * into two clicks. We only exclude explicit preview/prefetch signals. Repeat
+ * opens by the same browser within 30 min are merged via a cookie (see recordClick).
  */
 export function isAutomatedPreviewRequest(
   headers: Record<string, string | undefined>,
@@ -63,6 +63,22 @@ function extractRequestMeta(req: RequestWithMeta) {
   };
 }
 
+export function repeatClickCookieName(slug: string): string {
+  return `ctg_c_${slug.replace(/[^A-Za-z0-9_-]/g, '')}`;
+}
+
+export function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === name) {
+      const value = part.slice(eq + 1).trim();
+      return /^[a-z0-9]{10,40}$/i.test(value) ? value : undefined;
+    }
+  }
+  return undefined;
+}
+
 export function safeTelegramFallback(value: string | undefined): string | null {
   if (!value) return null;
   try {
@@ -82,7 +98,20 @@ async function recordClickWithFallback(
   linkMode: 'LANDING_PAGE' | 'SHORTLINK',
 ) {
   try {
-    return await tracking.recordClick(slug, req.query, extractRequestMeta(req), pageSource, linkMode);
+    const cookie = repeatClickCookieName(slug);
+    const result = await tracking.recordClick(
+      slug,
+      req.query,
+      { ...extractRequestMeta(req), priorClickId: readCookie(req.headers['cookie'], cookie) },
+      pageSource,
+      linkMode,
+    );
+    // Лише id кліку, без особистих даних: щоб повторне відкриття за 30 хв не стало новим кліком.
+    reply.header(
+      'Set-Cookie',
+      `${cookie}=${result.clickEvent.id}; Max-Age=${REPEAT_CLICK_WINDOW_MS / 1000}; Path=/; HttpOnly; Secure; SameSite=Lax`,
+    );
+    return result;
   } catch (error) {
     const fallback = safeTelegramFallback(req.query.ctg_fallback);
     if (!fallback) throw error;

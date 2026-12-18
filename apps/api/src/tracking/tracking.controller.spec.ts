@@ -5,6 +5,8 @@ import {
   isAutomatedPreviewRequest,
   safeTelegramFallback,
   ShortlinkController,
+  readCookie,
+  repeatClickCookieName,
 } from './tracking.controller';
 
 describe('safeTelegramFallback', () => {
@@ -118,5 +120,16 @@ describe('missing or wrong-route links', () => {
     const tracking = (controller as unknown as { tracking: { recordClick: ReturnType<typeof vi.fn> } }).tracking;
     tracking.recordClick.mockRejectedValue(new Error('db down'));
     await expect(controller.landingPage('x', { query: {}, headers: browser }, reply)).rejects.toThrow('db down');
+  });
+});
+
+describe('мітка повторного кліку', () => {
+  it('читає id кліку лише зі своєї cookie і лише в безпечному форматі', () => {
+    const name = repeatClickCookieName('3isfoahzr2');
+    expect(name).toBe('ctg_c_3isfoahzr2');
+    expect(readCookie(`a=1; ${name}=cmxt5v9bh000voa012qltk8nj; b=2`, name)).toBe('cmxt5v9bh000voa012qltk8nj');
+    expect(readCookie(`${name}=x' or 1=1`, name)).toBeUndefined();
+    expect(readCookie('ctg_c_other=cmxt5v9bh000voa012qltk8nj', name)).toBeUndefined();
+    expect(readCookie(undefined, name)).toBeUndefined();
   });
 });

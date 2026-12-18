@@ -26,6 +26,9 @@ import { resolveFrontendUrl } from '../common/public-app-url';
 
 export type TrackingPageSource = 'landing_page' | 'shortlink_page';
 
+/** Повторні відкриття тим самим браузером у цьому вікні рахуються одним кліком. */
+export const REPEAT_CLICK_WINDOW_MS = 30 * 60 * 1000;
+
 export interface RecordClickResult {
   clickEvent: { id: string };
   pageContext: LandingPageContext;
@@ -404,17 +407,36 @@ export class TrackingService {
   async recordClick(
     slug: string,
     query: Record<string, string | undefined>,
-    headers: { ip?: string; userAgent?: string; referer?: string },
+    headers: { ip?: string; userAgent?: string; referer?: string; priorClickId?: string },
     pageSource: TrackingPageSource,
     expectedLinkMode: LinkMode,
   ): Promise<RecordClickResult> {
     const link = await this.getLinkBySlug(slug);
     this.assertLinkModeForRoute(link, expectedLinkMode);
-    const salt = this.crypto.getHashSalt();
-    const clickIds = extractClickIds(query);
     const consent = parseConsentFromQuery(query);
     const ua = headers.userAgent ? parseUserAgent(headers.userAgent) : null;
     const isPhone = ua?.device === 'mobile' || ua?.device === 'tablet';
+
+    // Повторне відкриття тим самим браузером протягом 30 хв — це той самий клік.
+    const repeat = headers.priorClickId ? await this.findRepeatClick(link, headers.priorClickId) : null;
+    if (repeat) {
+      const pageContext = this.buildPageContext(link, repeat.telegramUrl, repeat.clickId, resolveFrontendUrl());
+      pageContext.adTags = await this.resolveAdTags(link.workspaceId, consent);
+      return {
+        clickEvent: { id: repeat.clickId },
+        pageContext,
+        autoRedirect: link.autoRedirect,
+        redirectDelayMs: link.redirectDelayMs,
+        consent,
+        privacyPolicyUrl: link.workspace.privacyPolicyUrl,
+        channelUnavailable: false,
+        channelTitle: link.channel.title,
+        measurePhoneReach: repeat.reachTracked && link.autoRedirect && isPhone && telegramAppUrl(repeat.telegramUrl) !== null,
+      };
+    }
+
+    const salt = this.crypto.getHashSalt();
+    const clickIds = extractClickIds(query);
 
     const clickEvent = await this.prisma.clickEvent.create({
       data: {
@@ -503,6 +525,40 @@ export class TrackingService {
       channelTitle: link.channel.title,
       measurePhoneReach,
     };
+  }
+
+  /**
+   * Попередній клік цього ж браузера по цьому ж посиланню, якщо йому до 30 хв.
+   * Одноразове запрошення віддаємо те саме, але лише поки за ним ніхто не
+   * вступив: інакше Telegram покаже «посилання прострочене» — тоді це новий клік.
+   */
+  private async findRepeatClick(
+    link: Parameters<TrackingService['resolveDestination']>[0],
+    priorClickId: string,
+  ): Promise<{ clickId: string; telegramUrl: string; reachTracked: boolean } | null> {
+    const prior = await this.prisma.clickEvent.findFirst({
+      where: {
+        id: priorClickId,
+        trackingLinkId: link.id,
+        clickedAt: { gte: new Date(Date.now() - REPEAT_CLICK_WINDOW_MS) },
+      },
+      select: { id: true, reachTracked: true },
+    });
+    if (!prior) return null;
+
+    const invite = await this.prisma.inviteLink.findFirst({
+      where: { clickEventId: prior.id },
+      select: { telegramInviteLink: true, isRevoked: true, _count: { select: { membershipEvents: true } } },
+    });
+    if (invite) {
+      if (invite.isRevoked || invite._count.membershipEvents > 0) return null;
+      return { clickId: prior.id, telegramUrl: invite.telegramInviteLink, reachTracked: prior.reachTracked };
+    }
+    // Запрошення під клік мало бути, але його немає — краще чесно створити новий клік.
+    if (link.usePerClickInvite && link.destinationMode === 'INVITE_LINK' && link.channel.botIsAdmin) return null;
+
+    const telegramUrl = await this.resolveDestination(link, prior.id);
+    return telegramUrl ? { clickId: prior.id, telegramUrl, reachTracked: prior.reachTracked } : null;
   }
 
   buildPageContext(
