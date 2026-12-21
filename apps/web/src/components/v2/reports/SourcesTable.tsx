@@ -47,7 +47,46 @@ export function SourcesTable({
 
   return (
     <Card title="Джерела" hint="Що приводить підписників, а що просто витрачає бюджет">
-      <div className="-mx-4 overflow-x-auto sm:-mx-5">
+      <div className="space-y-3 md:hidden">
+        {sorted.map((row) => (
+          <article key={row.id} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <p className="break-words font-bold text-[#102044]">{row.name}</p>
+            <p className="mt-1 text-xs text-slate-500">{trafficSourceLabel(row.adPlatform)} · {row.channelTitle}</p>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm tabular-nums">
+              <div><dt className="text-xs text-slate-400">Кліки</dt><dd className="font-bold">{row.clicks}</dd></div>
+              <div><dt className="text-xs text-slate-400">Дійшли</dt><dd className="font-bold"><ReachCell row={row} compact /></dd></div>
+              <div><dt className="text-xs text-slate-400">Підписки</dt><dd className="font-bold">{row.subscribers}</dd></div>
+              <div><dt className="text-xs text-slate-400">Відписки</dt><dd className="font-bold">{row.unsubscribes}</dd></div>
+              <div><dt className="text-xs text-slate-400">Залишилось</dt><dd className="font-bold">{row.subscribers - row.unsubscribes}</dd></div>
+              <div>
+                <dt className="text-xs text-slate-400">Конверсія</dt>
+                <dd className="font-bold">{row.clicks > 0 ? formatPercentUk(row.conversionRate) : '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-400">Частка підписок</dt>
+                <dd className="font-bold">{totalSubscribers > 0 ? formatPercentUk(row.subscribers / totalSubscribers) : '—'}</dd>
+              </div>
+            </dl>
+          </article>
+        ))}
+        {unattributedSubscribers > 0 && (
+          <article className="rounded-2xl border border-dashed border-slate-300 p-3.5">
+            <p className="italic text-slate-500">Джерело не визначено</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Не прив&apos;язано до жодної кампанії з переліку вище — пряме посилання, посилання без кампанії або вступ поза рекламою
+            </p>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm tabular-nums text-slate-500">
+              <div><dt className="text-xs text-slate-400">Підписки</dt><dd className="font-bold">{unattributedSubscribers}</dd></div>
+              <div>
+                <dt className="text-xs text-slate-400">Частка підписок</dt>
+                <dd className="font-bold">{totalSubscribers > 0 ? formatPercentUk(unattributedSubscribers / totalSubscribers) : '—'}</dd>
+              </div>
+            </dl>
+          </article>
+        )}
+      </div>
+
+      <div className="-mx-5 hidden overflow-x-auto md:block">
         <table className="w-full text-sm min-w-[860px]">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/80 text-left text-xs text-slate-500">

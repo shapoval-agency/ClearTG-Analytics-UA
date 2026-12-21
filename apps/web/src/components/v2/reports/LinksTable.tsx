@@ -4,6 +4,14 @@ import { formatPercentUk } from '@/lib/labels';
 import { ReachCell } from './ReachCell';
 import type { TrackingLinkReportRow } from '@/lib/api';
 
+/** «креатив: … · допис: …» — однаково в таблиці й у картці на телефоні. */
+function linkDetails(row: TrackingLinkReportRow): string | null {
+  const creative = row.creativeTag || row.utmContent;
+  const post = row.landingPostUrl || (row.postNumber ? `№${row.postNumber}` : null);
+  const parts = [creative ? `креатив: ${creative}` : null, post ? `допис: ${post}` : null].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 /** «Посилання» — розріз по кожному трекінговому посиланню окремо, а не по кампанії. */
 export function LinksTable({ rows }: { rows: TrackingLinkReportRow[] }) {
   const sorted = [...rows].sort((a, b) => b.clicks - a.clicks);
@@ -26,7 +34,32 @@ export function LinksTable({ rows }: { rows: TrackingLinkReportRow[] }) {
 
   return (
     <Card title="Посилання" hint="Той самий трафік, розрізаний по конкретному посиланню">
-      <div className="-mx-4 overflow-x-auto sm:-mx-5">
+      <div className="space-y-3 md:hidden">
+        {sorted.map((row) => {
+          const details = linkDetails(row);
+          return (
+            <article key={row.id} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <p className="break-words font-bold text-[#102044]">{row.name || `/${row.slug}`}</p>
+              <p className="mt-1 text-xs text-slate-500">
+                {row.campaignName ? `${row.campaignName} · ` : ''}
+                {row.channelTitle}
+              </p>
+              {details && <p className="mt-1 break-words text-xs text-brand-600">{details}</p>}
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm tabular-nums">
+                <div><dt className="text-xs text-slate-400">Кліки</dt><dd className="font-bold">{row.clicks}</dd></div>
+                <div><dt className="text-xs text-slate-400">Дійшли</dt><dd className="font-bold"><ReachCell row={row} compact /></dd></div>
+                <div><dt className="text-xs text-slate-400">Підписники</dt><dd className="font-bold">{row.subscribers}</dd></div>
+                <div>
+                  <dt className="text-xs text-slate-400">Ефективність</dt>
+                  <dd className="font-bold">{row.clicks > 0 ? formatPercentUk(row.conversionRate) : '—'}</dd>
+                </div>
+              </dl>
+            </article>
+          );
+        })}
+      </div>
+
+      <div className="-mx-5 hidden overflow-x-auto md:block">
         <table className="w-full text-sm min-w-[720px]">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/80 text-left text-xs text-slate-500">
@@ -46,15 +79,8 @@ export function LinksTable({ rows }: { rows: TrackingLinkReportRow[] }) {
                     {row.campaignName ? `${row.campaignName} · ` : ''}
                     {row.channelTitle}
                   </p>
-                  {(row.creativeTag || row.utmContent || row.landingPostUrl || row.postNumber) && (
-                    <p className="mt-1 max-w-[360px] truncate text-xs text-brand-600">
-                      {[
-                        row.creativeTag || row.utmContent ? `креатив: ${row.creativeTag || row.utmContent}` : null,
-                        row.landingPostUrl || row.postNumber
-                          ? `допис: ${row.landingPostUrl || `№${row.postNumber}`}`
-                          : null,
-                      ].filter(Boolean).join(' · ')}
-                    </p>
+                  {linkDetails(row) && (
+                    <p className="mt-1 max-w-[360px] truncate text-xs text-brand-600">{linkDetails(row)}</p>
                   )}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums">{row.clicks}</td>
