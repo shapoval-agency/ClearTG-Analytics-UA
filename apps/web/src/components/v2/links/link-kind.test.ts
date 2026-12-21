@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   filterLinkRows,
+  isMembersOnlyPost,
   isTelegramPersonalUrl,
   normalizePersonalUrl,
   normalizeTrackingLink,
@@ -73,5 +74,23 @@ describe('link-kind', () => {
     expect(isTelegramPersonalUrl(normalizePersonalUrl('https://t.me/manager_anna'))).toBe(true);
     expect(isTelegramPersonalUrl('https://example.com/manager')).toBe(false);
     expect(isTelegramPersonalUrl('https://t.me/+invite')).toBe(false);
+  });
+});
+
+describe('isMembersOnlyPost', () => {
+  it('t.me/c/… — допис закритого каналу, лише для підписників', () => {
+    expect(isMembersOnlyPost('https://t.me/c/3955491032/3')).toBe(true);
+    expect(isMembersOnlyPost('  https://t.me/c/3955491032/3 ', 'shapoval_one')).toBe(true);
+  });
+
+  it('публічний допис — без попередження', () => {
+    expect(isMembersOnlyPost('https://t.me/shapoval_one/20')).toBe(false);
+    expect(isMembersOnlyPost('https://t.me/shapoval_one/20', null)).toBe(false);
+  });
+
+  it('адресу ще не вписали: попереджаємо лише для каналу без @username', () => {
+    expect(isMembersOnlyPost('', null)).toBe(true);
+    expect(isMembersOnlyPost('', 'shapoval_one')).toBe(false);
+    expect(isMembersOnlyPost('')).toBe(false);
   });
 });

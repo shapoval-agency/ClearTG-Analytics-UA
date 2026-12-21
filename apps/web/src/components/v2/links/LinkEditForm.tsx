@@ -7,7 +7,9 @@ import { OpenModePicker } from './OpenModePicker';
 import type { BuilderBot, BuilderCampaign } from './LinkBuilder';
 import {
   DESTINATION_MODE,
+  isMembersOnlyPost,
   isTelegramPersonalUrl,
+  MEMBERS_ONLY_POST_WARNING,
   normalizePersonalUrl,
   openModeSettings,
   type EditableLink,
@@ -150,6 +152,11 @@ export function LinkEditForm({
         {form.destination === 'post' && (
           <input className={`${field} mt-2`} type="url" value={form.postUrl} placeholder="https://t.me/channel/123"
             onChange={(e) => set('postUrl', e.target.value)} aria-label="Адреса допису" />
+        )}
+        {form.destination === 'post' && isMembersOnlyPost(form.postUrl) && (
+          <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+            {MEMBERS_ONLY_POST_WARNING}
+          </p>
         )}
         {form.destination === 'personal' && (
           <input className={`${field} mt-2`} value={form.personalUrl} placeholder="@manager"

@@ -361,3 +361,17 @@ export function normalizePersonalUrl(value: string): string {
   if (/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(v)) return `https://t.me/${v.replace(/^@/, '')}`;
   return v;
 }
+
+/**
+ * Допис, який Telegram відкриє лише підписникам каналу: адреса t.me/c/…
+ * (закритий канал) або канал без @username. Інших людей Telegram мовчки лишає в поточному чаті.
+ */
+export function isMembersOnlyPost(postUrl: string, channelUsername?: string | null): boolean {
+  const url = postUrl.trim();
+  if (/^https?:\/\/t\.me\/c\//i.test(url)) return true;
+  if (url) return false;
+  return channelUsername === null;
+}
+
+export const MEMBERS_ONLY_POST_WARNING =
+  'Цей допис відкриється лише тим, хто вже підписаний на канал: канал закритий. Решту Telegram залишить у поточному чаті. Для реклами на нових людей оберіть «Канал».';
