@@ -110,6 +110,9 @@ model WorkspaceMember {
   telegramDigestHour       Int                     @default(9) @map("telegram_digest_hour")
   telegramDigestChannelIds String[]                @default([]) @map("telegram_digest_channel_ids")
   telegramDigestLastSentAt DateTime?               @map("telegram_digest_last_sent_at")
+  /// S2-25: остання невдала спроба надіслати зведення: BOT_BLOCKED | CHAT_NOT_FOUND | SEND_FAILED.
+  telegramDigestLastError   String?                 @map("telegram_digest_last_error")
+  telegramDigestLastErrorAt DateTime?               @map("telegram_digest_last_error_at")
   createdAt                DateTime                @default(now()) @map("created_at")
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

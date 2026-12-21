@@ -115,6 +115,10 @@ export interface DigestSettings {
   hour: number;
   channelIds: string[];
   telegramLinked: boolean;
+  /** Нема в старому API. */
+  lastSentAt?: string | null;
+  lastError?: 'BOT_BLOCKED' | 'CHAT_NOT_FOUND' | 'SEND_FAILED' | null;
+  lastErrorAt?: string | null;
 }
 
 /** GET /api/dashboard/campaigns — розріз «Джерела» в /v2/reports. */
@@ -151,6 +155,8 @@ export interface TrackingLinkReportRow {
   unsubscribes: number;
   conversionRate: number;
   autoRedirect: boolean;
+  /** false — посилання в архіві (S2-08). Нема в старому API. */
+  isActive?: boolean;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
