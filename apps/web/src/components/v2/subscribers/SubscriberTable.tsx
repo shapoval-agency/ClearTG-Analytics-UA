@@ -38,6 +38,12 @@ export function SubscriberTable({ rows }: { rows: SubscriberFeedRow[] }) {
                     <dt className="text-slate-400">Підписка</dt>
                     <dd className="mt-1 font-semibold text-slate-700">{formatDateUk(row.subscribedAt)}</dd>
                   </div>
+                  {row.unsubscribedAt && (
+                    <div>
+                      <dt className="text-slate-400">Відписка</dt>
+                      <dd className="mt-1 font-semibold text-slate-700">{formatDateUk(row.unsubscribedAt)}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-slate-400">Кампанія</dt>
                     <dd className="mt-1 truncate font-semibold text-slate-700">{row.campaignName ?? '—'}</dd>
@@ -55,11 +61,12 @@ export function SubscriberTable({ rows }: { rows: SubscriberFeedRow[] }) {
 
       <Card className="hidden md:block">
         <div className="-mx-5 overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="w-full min-w-[880px] text-sm">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/80 text-left text-xs text-slate-500">
                 <th className="px-5 py-3 font-semibold">Учасник</th>
                 <th className="px-3 py-3 font-semibold">Дата підписки</th>
+                <th className="px-3 py-3 font-semibold">Дата відписки</th>
                 <th className="px-3 py-3 font-semibold">Статус</th>
                 <th className="px-3 py-3 font-semibold">Джерело</th>
                 <th className="px-3 py-3 font-semibold">Кампанія</th>
@@ -76,6 +83,9 @@ export function SubscriberTable({ rows }: { rows: SubscriberFeedRow[] }) {
                     <p className="text-xs text-slate-400">{row.channelTitle}</p>
                   </td>
                   <td className="whitespace-nowrap px-3 py-3.5 text-slate-600">{formatDateUk(row.subscribedAt)}</td>
+                  <td className="whitespace-nowrap px-3 py-3.5 text-slate-600">
+                    {row.unsubscribedAt ? formatDateUk(row.unsubscribedAt) : '—'}
+                  </td>
                   <td className="px-3 py-3.5">
                     <Badge tone={row.isActive ? 'ok' : 'neutral'}>{row.isActive ? 'Активний' : 'Неактивний'}</Badge>
                   </td>
