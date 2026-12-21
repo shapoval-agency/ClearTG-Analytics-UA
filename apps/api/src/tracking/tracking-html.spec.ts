@@ -31,6 +31,13 @@ describe('renderRedirectPage', () => {
   const ctx: LandingPageContext = {
     channelTitle: 'Канал <script>',
     channelUsername: 'shapoval_one',
+    destination: {
+      kind: 'channel',
+      title: 'Канал <script>',
+      preview: '',
+      badge: 'Telegram-канал',
+      cta: 'Відкрити канал у Telegram',
+    },
     landingTitle: '',
     landingDescription: '',
     telegramUrl: 'https://t.me/+invite123',

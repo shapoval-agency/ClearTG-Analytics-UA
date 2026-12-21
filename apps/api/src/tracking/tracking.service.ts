@@ -22,6 +22,7 @@ import { UpdateTrackingLinkDto } from './dto/update-tracking-link.dto';
 import { BulkCreateTrackingLinksDto } from './dto/bulk-create-tracking-links.dto';
 import { Prisma } from '@cleartg/database';
 import { telegramAppUrl, type LandingPageContext } from './tracking-html';
+import { describeDestination } from './tracking-destination';
 import { resolveFrontendUrl } from '../common/public-app-url';
 
 export type TrackingPageSource = 'landing_page' | 'shortlink_page';
@@ -578,21 +579,28 @@ export class TrackingService {
       linkMode: string;
       landingTitle: string | null;
       landingDescription: string | null;
+      destinationMode: string;
+      destinationUrl: string | null;
       channel: { title: string; username: string | null };
+      botConnection?: { botUsername: string } | null;
       workspace: { privacyPolicyUrl: string | null };
     },
     telegramUrl: string,
     clickId?: string,
     apiOrigin?: string,
   ): LandingPageContext {
-    const defaultDescription =
-      'Зараз відкриється Telegram-канал. Підписка відбувається вручну — ми не додаємо вас автоматично.';
+    const destination = describeDestination(link);
+    const isChannel = destination.kind === 'channel' || destination.kind === 'post';
+    const defaultDescription = isChannel
+      ? 'Зараз відкриється Telegram-канал. Підписка відбувається вручну — ми не додаємо вас автоматично.'
+      : 'Зараз відкриється Telegram.';
 
     return {
       channelTitle: link.channel.title,
       channelUsername: link.channel.username,
-      landingTitle: link.landingTitle ?? link.channel.title,
-      landingDescription: link.landingDescription ?? defaultDescription,
+      destination,
+      landingTitle: link.landingTitle || destination.title,
+      landingDescription: link.landingDescription || defaultDescription,
       telegramUrl,
       privacyPolicyUrl: link.workspace.privacyPolicyUrl ?? '/privacy',
       linkMode: link.linkMode as 'LANDING_PAGE' | 'SHORTLINK',

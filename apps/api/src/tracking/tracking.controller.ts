@@ -20,6 +20,7 @@ import {
   renderLinkNotFoundPage,
   renderTrackingPreviewPage,
 } from './tracking-html';
+import { describeDestination } from './tracking-destination';
 import { REPEAT_CLICK_WINDOW_MS, type RecordClickResult } from './tracking.service';
 
 type RequestWithMeta = {
@@ -134,9 +135,11 @@ async function renderPreviewIfNeeded(
   reply.header('Content-Type', 'text/html; charset=utf-8');
   reply.header('X-Robots-Tag', 'noindex, nofollow');
 
+  const destination = describeDestination(link);
   return renderTrackingPreviewPage(
-    link.landingTitle ?? link.channel.title,
-    link.landingDescription ?? `Перехід до Telegram-каналу «${link.channel.title}».`,
+    link.landingTitle || destination.title,
+    link.landingDescription || destination.preview,
+    destination.badge,
   );
 }
 
