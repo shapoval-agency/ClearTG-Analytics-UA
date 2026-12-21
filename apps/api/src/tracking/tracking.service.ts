@@ -319,7 +319,7 @@ export class TrackingService {
       existing.linkMode as LinkMode,
     );
 
-    const link = await this.prisma.trackingLink.update({
+    const updateLink = this.prisma.trackingLink.update({
       where: { id },
       data: changes,
       include: {
@@ -328,6 +328,25 @@ export class TrackingService {
         _count: { select: { clickEvents: true } },
       },
     });
+
+    // Кампанія посилання змінилась → його історія переходить разом із ним.
+    // Інакше «Джерела» (рахують кампанію з кліку/атрибуції) і «Креативи»
+    // (групують посилання за поточною кампанією) показують різні числа.
+    // ConversionEvent не чіпаємо: ці події вже могли піти в рекламні кабінети.
+    const campaignChanged =
+      'campaignId' in changes && (changes.campaignId ?? null) !== (existing.campaignId ?? null);
+    if (!campaignChanged) {
+      const link = await updateLink;
+      return { ...link, publicPath: getPublicLinkPath(link.linkMode as LinkMode, link.slug) };
+    }
+
+    const campaignId = (changes.campaignId as string | null | undefined) ?? null;
+    const [link] = await this.prisma.$transaction([
+      updateLink,
+      this.prisma.clickEvent.updateMany({ where: { trackingLinkId: id }, data: { campaignId } }),
+      this.prisma.attribution.updateMany({ where: { trackingLinkId: id }, data: { campaignId } }),
+      this.prisma.inviteLink.updateMany({ where: { trackingLinkId: id }, data: { campaignId } }),
+    ]);
 
     return {
       ...link,
