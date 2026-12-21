@@ -114,9 +114,11 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
   const clickId = escapeHtml(ctx.clickId);
   const json = (v: string | null) => JSON.stringify(v).replace(/</g, '\\u003c');
   // Телефон: спершу відкриваємо застосунок напряму (tg://), без вебсторінки t.me.
-  // Якщо за 2,5 с сторінка досі видима (застосунку нема, браузер заблокував
-  // перехід або людина не відповіла на «Відкрити в Telegram?» в iOS) — звичайний
-  // t.me. На компʼютері одразу t.me: діалог браузера закрився б запасним переходом.
+  // Якщо за 2,5 с сторінка досі видима, на t.me НЕ переводимо: Chrome і Safari
+  // на iPhone питають «Відкрити інший додаток?», і поки питання на екрані,
+  // сторінка видима. Людина, що відповіла пізніше, раніше рахувалась як «не
+  // дійшла». Тепер показуємо кнопку й чекаємо ще до 60 с. На компʼютері одразу
+  // t.me: діалог браузера закрився б запасним переходом.
   const go = autoGo
     ? `var web=${json(autoGo.url)}, app=${json(telegramAppUrl(autoGo.url))};
   setTimeout(function(){
@@ -132,13 +134,15 @@ function openTelegramScript(ctx: LandingPageContext, autoGo?: { url: string; del
       location.replace(web);
     } else if (app && mobile) {
       // S2-10: застосунок відкрився — браузер ховає сторінку. Це і є «дійшов».
-      // Якщо за 2,5 с сторінка досі видима — йдемо на t.me без позначки.
+      // Якщо за 2,5 с сторінка досі видима — показуємо кнопку (вона веде на t.me
+      // і сама ставить позначку) і далі чекаємо відповіді на питання браузера.
       var settled=false;
       var reached=function(){ if (settled) return; settled=true; ping('app'); };
       document.addEventListener('visibilitychange', function(){ if (document.hidden) reached(); });
       window.addEventListener('pagehide', reached);
       location.href=app;
-      setTimeout(function(){ if (!document.hidden && !settled) { settled=true; location.replace(web); } }, 2500);
+      setTimeout(function(){ if (!settled) document.documentElement.className+=' ctg-show'; }, 2500);
+      setTimeout(function(){ settled=true; }, 60000);
     } else {
       location.replace(web);
     }
@@ -269,6 +273,7 @@ export function renderRedirectPage(ctx: LandingPageContext, delaySeconds: number
     .wrap { text-align: center; opacity: 0; visibility: hidden; animation: reveal 0.2s ease ${revealAfter}s forwards; }
     @keyframes reveal { to { opacity: 1; visibility: visible; } }
     @media (prefers-reduced-motion: reduce) { .wrap { animation-duration: 0s; } }
+    .ctg-show .wrap { opacity: 1; visibility: visible; animation: none; }
   </style>
   <noscript>
     <meta http-equiv="refresh" content="${fallbackDelay};url=${telegramUrl}">

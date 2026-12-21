@@ -60,9 +60,19 @@ describe('renderRedirectPage', () => {
     expect(html).not.toContain('window.close');
   });
 
-  it('tries the app first on phones and falls back to t.me', () => {
+  it('tries the app first on phones; if the page stays visible shows the button instead of leaving', () => {
     expect(html).toContain('"tg://join?invite=invite123"');
-    expect(html).toContain('location.replace(web)');
+    const phone = html.slice(html.indexOf('} else if (app && mobile) {'), html.lastIndexOf('} else {'));
+    // Chrome/Safari на iPhone питають «Відкрити інший додаток?» — поки людина
+    // думає, сторінка видима. Перехід на t.me тут обірвав би вимірювання.
+    expect(phone).not.toContain('location.replace(web)');
+    expect(phone).toContain("className+=' ctg-show'");
+    expect(phone).toContain('60000');
+    expect(html).toContain('.ctg-show .wrap { opacity: 1; visibility: visible;');
+  });
+
+  it('desktop still goes straight to t.me', () => {
+    expect(html.slice(html.lastIndexOf('} else {'))).toContain('location.replace(web)');
   });
 
   it('keeps a no-JS fallback inside noscript only', () => {
