@@ -723,7 +723,8 @@ export class DashboardService {
             },
           },
         },
-        _count: { select: { unsubscribeEvents: true } },
+        // Остання відписка цього профілю: є — учасник неактивний, і її дату показуємо в списку.
+        unsubscribeEvents: { select: { occurredAt: true }, orderBy: { occurredAt: 'desc' }, take: 1 },
       },
       orderBy: { subscribedAt: 'desc' },
       take: limit,
@@ -756,7 +757,8 @@ export class DashboardService {
         channelTitle: p.channel.title,
         telegramUserId: p.telegramUserId,
         telegramUsername: p.membershipEvent.telegramUsername,
-        isActive: p._count.unsubscribeEvents === 0,
+        isActive: p.unsubscribeEvents.length === 0,
+        unsubscribedAt: p.unsubscribeEvents[0]?.occurredAt ?? null,
         joinSource,
         attributionType: attr?.attributionType ?? 'UNKNOWN',
         campaignName: attr?.campaign?.name ?? null,
@@ -1004,7 +1006,7 @@ export class DashboardService {
   async exportSubscribersCsv(workspaceId: string): Promise<string> {
     const rows = await this.getSubscriberFeed(workspaceId, { limit: 5000 });
     const header =
-      'subscribed_at,channel,username,telegram_user_id,status,source,attribution,campaign,utm_source,utm_campaign,confidence';
+      'subscribed_at,channel,username,telegram_user_id,status,source,attribution,campaign,utm_source,utm_campaign,confidence,unsubscribed_at';
     const lines = rows.map((r) =>
       [
         r.subscribedAt,
@@ -1018,6 +1020,7 @@ export class DashboardService {
         r.utmSource ?? '',
         r.utmCampaign ?? '',
         r.confidenceScore,
+        r.unsubscribedAt?.toISOString() ?? '',
       ].join(','),
     );
     return [header, ...lines].join('\n');

@@ -225,6 +225,8 @@ export interface SubscriberFeedRow {
   telegramUserId: string;
   telegramUsername: string | null;
   isActive: boolean;
+  /** Дата останньої відписки; null, поки учасник у каналі. */
+  unsubscribedAt: string | null;
   joinSource: string;
   attributionType: string;
   campaignName: string | null;
