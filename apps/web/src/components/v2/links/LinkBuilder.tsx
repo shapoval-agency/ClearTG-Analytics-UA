@@ -18,6 +18,8 @@ import {
   parseBulkLines,
   normalizePersonalUrl,
   isTelegramPersonalUrl,
+  isMembersOnlyPost,
+  MEMBERS_ONLY_POST_WARNING,
   openModeSettings,
   type EditableLink,
   type OpenMode,
@@ -549,6 +551,11 @@ export function LinkBuilder({
                 onChange={(e) => setPostUrl(e.target.value)}
                 placeholder="https://t.me/channel/123"
               />
+              {isMembersOnlyPost(postUrl, channel ? channel.username : undefined) && (
+                <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                  {MEMBERS_ONLY_POST_WARNING}
+                </p>
+              )}
             </div>
           )}
 
