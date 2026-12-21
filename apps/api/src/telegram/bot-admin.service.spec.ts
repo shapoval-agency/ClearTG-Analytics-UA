@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDigestImportantChange, isDigestDue } from './bot-admin.service';
+import { buildDigestImportantChange, classifyDigestSendError, isDigestDue } from './bot-admin.service';
 
 describe('isDigestDue', () => {
   const base = {
@@ -50,5 +50,18 @@ describe('buildDigestImportantChange', () => {
       unknownShare: 0,
       previousUnknownShare: 0,
     })).toBe('різких змін не виявлено');
+  });
+});
+
+describe('classifyDigestSendError', () => {
+  it('403 від Telegram — бот заблокований', () => {
+    expect(classifyDigestSendError({ error_code: 403, description: 'Forbidden: bot was blocked by the user' })).toBe('BOT_BLOCKED');
+  });
+  it('400 chat not found — чат не знайдено', () => {
+    expect(classifyDigestSendError({ error_code: 400, description: 'Bad Request: chat not found' })).toBe('CHAT_NOT_FOUND');
+  });
+  it('інше — загальна помилка', () => {
+    expect(classifyDigestSendError(new Error('network'))).toBe('SEND_FAILED');
+    expect(classifyDigestSendError(null)).toBe('SEND_FAILED');
   });
 });

@@ -595,6 +595,7 @@ export class DashboardService {
           unsubscribes,
           conversionRate: this.safeDivide(subscribers, clicks),
           autoRedirect: link.autoRedirect,
+          isActive: link.isActive,
           utmSource: link.utmSource,
           utmMedium: link.utmMedium,
           utmCampaign: link.utmCampaign,

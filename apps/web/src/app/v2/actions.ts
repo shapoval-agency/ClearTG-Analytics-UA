@@ -153,7 +153,7 @@ export async function runIntegrationDiagnosticsV2Action() {
 }
 
 /** S2-25: зберігає персональний розклад Telegram-зведення для workspace. */
-export async function updateDigestSettingsV2Action(data: Omit<DigestSettings, 'telegramLinked'>) {
+export async function updateDigestSettingsV2Action(data: Pick<DigestSettings, 'enabled' | 'frequency' | 'hour' | 'channelIds'>) {
   const headers = await channelHeaders(true);
   if (!headers) return { error: 'Сесія завершилася. Увійдіть знову.', settings: null };
 

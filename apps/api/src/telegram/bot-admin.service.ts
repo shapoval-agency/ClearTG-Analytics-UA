@@ -38,6 +38,16 @@ function kyivClock(date: Date) {
 }
 
 /** Чиста функція: scheduler може запускатись щогодини без дублювання звітів. */
+export type DigestSendError = 'BOT_BLOCKED' | 'CHAT_NOT_FOUND' | 'SEND_FAILED';
+
+/** Причина, з якої Telegram не прийняв зведення, — коротким кодом для кабінету. */
+export function classifyDigestSendError(err: unknown): DigestSendError {
+  const e = err as { error_code?: number; description?: string } | null;
+  if (e?.error_code === 403) return 'BOT_BLOCKED';
+  if (e?.error_code === 400 && /chat not found/i.test(e.description ?? '')) return 'CHAT_NOT_FOUND';
+  return 'SEND_FAILED';
+}
+
 export function isDigestDue(schedule: DigestSchedule, now: Date) {
   if (!schedule.enabled) return false;
   const current = kyivClock(now);
@@ -140,6 +150,9 @@ export class BotAdminService {
       hour: membership.telegramDigestHour,
       channelIds: membership.telegramDigestChannelIds,
       telegramLinked: Boolean(user?.telegramId),
+      lastSentAt: membership.telegramDigestLastSentAt,
+      lastError: membership.telegramDigestLastError,
+      lastErrorAt: membership.telegramDigestLastErrorAt,
     };
   }
 
@@ -790,10 +803,17 @@ export class BotAdminService {
         });
         await this.prisma.workspaceMember.update({
           where: { id: membership.id },
-          data: { telegramDigestLastSentAt: now },
+          data: { telegramDigestLastSentAt: now, telegramDigestLastError: null, telegramDigestLastErrorAt: null },
         });
-      } catch {
-        /* Користувач міг заблокувати бота; наступний scheduler спробує ще раз. */
+      } catch (err) {
+        // Наступний запуск (щогодини) спробує ще раз. Причину зберігаємо, щоб
+        // кабінет показав, чому зведення не приходить (рядок 57 приймання 02).
+        await this.prisma.workspaceMember
+          .update({
+            where: { id: membership.id },
+            data: { telegramDigestLastError: classifyDigestSendError(err), telegramDigestLastErrorAt: now },
+          })
+          .catch(() => undefined);
       }
     }
   }

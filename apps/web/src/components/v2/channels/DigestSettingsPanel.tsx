@@ -10,6 +10,43 @@ import type { DigestSettings } from '@/lib/api';
 
 type ChannelOption = { id: string; title: string; isActive: boolean };
 
+const BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
+
+function kyivTime(iso: string) {
+  return new Intl.DateTimeFormat('uk-UA', {
+    timeZone: 'Europe/Kyiv',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso));
+}
+
+const ERROR_TEXT: Record<NonNullable<DigestSettings['lastError']>, string> = {
+  BOT_BLOCKED: `Бот заблокований у Telegram або чат з ним видалено. Відкрийте ${BOT_USERNAME ? `@${BOT_USERNAME}` : 'бота'} і натисніть «Старт» (або «Розблокувати»).`,
+  CHAT_NOT_FOUND: 'Telegram не знаходить ваш чат з ботом. Привʼяжіть Telegram заново.',
+  SEND_FAILED: 'Telegram не прийняв повідомлення.',
+};
+
+/** Рядок 57 приймання 02: чи доходить зведення, і якщо ні — чому. */
+function DeliveryStatus({ settings }: { settings: DigestSettings }) {
+  const { lastSentAt, lastError, lastErrorAt } = settings;
+  const failed =
+    lastError && lastErrorAt && (!lastSentAt || new Date(lastErrorAt) > new Date(lastSentAt));
+  if (failed) {
+    return (
+      <div role="status" className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm">
+        <p className="font-bold text-rose-800">Останнє зведення не доставлено · {kyivTime(lastErrorAt)}</p>
+        <p className="mt-1 text-rose-700">{ERROR_TEXT[lastError]} Бот спробує ще раз протягом години.</p>
+      </div>
+    );
+  }
+  if (lastSentAt) {
+    return <p className="mb-4 text-sm text-slate-500">Останнє зведення надіслано {kyivTime(lastSentAt)}.</p>;
+  }
+  return null;
+}
+
 const FREQUENCIES = [
   { value: 'DAILY', label: 'Щодня' },
   { value: 'WEEKDAYS', label: 'У будні' },
@@ -85,6 +122,7 @@ export function DigestSettingsPanel({
         </div>
       ) : (
         <>
+          {settings.enabled && <DeliveryStatus settings={settings} />}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4">
             <div>
               <p className="font-bold text-[#102044]">Автоматичне зведення</p>

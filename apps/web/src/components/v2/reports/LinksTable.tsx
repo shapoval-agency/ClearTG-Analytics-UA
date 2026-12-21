@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Card, EmptyState } from '@/components/v2/ui';
+import { Badge, Card, EmptyState } from '@/components/v2/ui';
 import { formatPercentUk } from '@/lib/labels';
 import { ReachCell } from './ReachCell';
 import type { TrackingLinkReportRow } from '@/lib/api';
@@ -39,7 +39,10 @@ export function LinksTable({ rows }: { rows: TrackingLinkReportRow[] }) {
           const details = linkDetails(row);
           return (
             <article key={row.id} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
-              <p className="break-words font-bold text-[#102044]">{row.name || `/${row.slug}`}</p>
+              <p className="break-words font-bold text-[#102044]">
+                {row.name || `/${row.slug}`}
+                {row.isActive === false && <span className="ml-2 align-middle"><Badge tone="neutral">Архів</Badge></span>}
+              </p>
               <p className="mt-1 text-xs text-slate-500">
                 {row.campaignName ? `${row.campaignName} · ` : ''}
                 {row.channelTitle}
@@ -74,7 +77,10 @@ export function LinksTable({ rows }: { rows: TrackingLinkReportRow[] }) {
             {sorted.map((row) => (
               <tr key={row.id} className="border-b border-slate-100 last:border-0 hover:bg-brand-50/40">
                 <td className="py-2.5 px-5">
-                  <p className="font-medium text-slate-900">{row.name || `/${row.slug}`}</p>
+                  <p className="font-medium text-slate-900">
+                    {row.name || `/${row.slug}`}
+                    {row.isActive === false && <span className="ml-2 align-middle"><Badge tone="neutral">Архів</Badge></span>}
+                  </p>
                   <p className="text-xs text-slate-400">
                     {row.campaignName ? `${row.campaignName} · ` : ''}
                     {row.channelTitle}
