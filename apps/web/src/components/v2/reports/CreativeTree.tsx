@@ -7,17 +7,17 @@ const LEVEL_NAMES = ['Джерело', 'Кампанія', 'Креатив'] as 
 
 function Metrics({ node }: { node: BreakdownNode }) {
   return (
-    <dl className="grid grid-cols-[1fr_1.5fr_1fr_1fr] gap-2 text-right text-sm tabular-nums sm:min-w-[360px]">
-      <div><dt className="text-[11px] text-slate-400">Кліки</dt><dd className="font-semibold">{node.clicks}</dd></div>
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm tabular-nums sm:min-w-[360px] sm:grid-cols-[1fr_1.5fr_1fr_1fr] sm:gap-2 sm:text-right">
+      <div><dt className="text-xs text-slate-400 sm:text-[11px]">Кліки</dt><dd className="font-semibold">{node.clicks}</dd></div>
       <div>
-        <dt className="text-[11px] text-slate-400">Дійшли</dt>
+        <dt className="text-xs text-slate-400 sm:text-[11px]">Дійшли</dt>
         <dd className="font-semibold">
           <ReachCell row={node} compact />
         </dd>
       </div>
-      <div><dt className="text-[11px] text-slate-400">Підписки</dt><dd className="font-semibold">{node.subscribers}</dd></div>
+      <div><dt className="text-xs text-slate-400 sm:text-[11px]">Підписки</dt><dd className="font-semibold">{node.subscribers}</dd></div>
       <div>
-        <dt className="text-[11px] text-slate-400">Конверсія</dt>
+        <dt className="text-xs text-slate-400 sm:text-[11px]">Конверсія</dt>
         <dd className="font-semibold">{node.clicks > 0 ? formatPercentUk(node.subscribers / node.clicks) : '—'}</dd>
       </div>
     </dl>
@@ -31,14 +31,20 @@ function Row({ node, depth }: { node: BreakdownNode; depth: number }) {
       <span className="block break-words font-semibold text-[#102044]">{node.label}</span>
     </span>
   );
-  const rowCls = 'flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6';
+  const rowCls = 'flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6';
+  // На телефоні кожне джерело — окрема картка, як у «Джерелах» і «Посиланнях»;
+  // з sm і ширше — звичайний список з роздільниками.
+  const frameCls =
+    depth === 0
+      ? 'rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 sm:rounded-none sm:border-0 sm:border-t sm:border-slate-100 sm:bg-transparent sm:px-0 sm:first:border-t-0'
+      : 'border-t border-slate-100';
 
   if (node.children.length === 0) {
-    return <div className={`${rowCls} border-t border-slate-100`}>{label}<Metrics node={node} /></div>;
+    return <div className={`${rowCls} ${frameCls}`}>{label}<Metrics node={node} /></div>;
   }
 
   return (
-    <details className="group border-t border-slate-100 first:border-t-0" open={depth === 0}>
+    <details className={`group ${frameCls}`} open={depth === 0}>
       <summary className={`${rowCls} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
         <span className="flex min-w-0 items-start gap-2">
           <span aria-hidden="true" className="mt-4 text-xs text-slate-400 transition group-open:rotate-90">▶</span>
@@ -46,7 +52,7 @@ function Row({ node, depth }: { node: BreakdownNode; depth: number }) {
         </span>
         <Metrics node={node} />
       </summary>
-      <div className="ml-3 border-l border-slate-100 pl-3 sm:ml-5 sm:pl-5">
+      <div className="ml-1 border-l border-slate-200 pl-3 sm:ml-5 sm:border-slate-100 sm:pl-5">
         {node.children.map((child) => (
           <Row key={child.key} node={child} depth={depth + 1} />
         ))}
@@ -80,7 +86,7 @@ export function CreativeTree({ nodes }: { nodes: BreakdownNode[] }) {
               Креативи ще не розмічені. Додайте «Креатив» або utm_content у посилання — і тут буде видно, яке оголошення працює краще.
             </p>
           )}
-          <div>
+          <div className="space-y-3 sm:space-y-0">
             {nodes.map((node) => (
               <Row key={node.key} node={node} depth={0} />
             ))}
