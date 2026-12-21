@@ -272,6 +272,43 @@ describe('TrackingService.updateLink (S2-07 / S2-18)', () => {
     expect(prisma.trackingLink.update).not.toHaveBeenCalled();
   });
 
+  it('при зміні кампанії переносить кліки, атрибуції й invite-посилання на нову кампанію', async () => {
+    const history = {
+      clickEvent: { updateMany: vi.fn().mockResolvedValue({ count: 3 }) },
+      attribution: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      inviteLink: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+    };
+    const prisma = linkPrisma({
+      ...history,
+      campaign: { findFirst: vi.fn().mockResolvedValue({ adPlatform: 'ORGANIC', channelId: 'channel_1' }) },
+    });
+    prisma.trackingLink.findFirst.mockResolvedValue(existing);
+
+    await linkService(prisma).updateLink('ws_1', 'tracking_1', { campaignId: 'campaign_new' });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    for (const model of [history.clickEvent, history.attribution, history.inviteLink]) {
+      expect(model.updateMany).toHaveBeenCalledWith({
+        where: { trackingLinkId: 'tracking_1' },
+        data: { campaignId: 'campaign_new' },
+      });
+    }
+  });
+
+  it('без зміни кампанії історію не переписує', async () => {
+    const clickEvent = { updateMany: vi.fn() };
+    const prisma = linkPrisma({
+      clickEvent,
+      campaign: { findFirst: vi.fn().mockResolvedValue({ adPlatform: 'ORGANIC', channelId: 'channel_1' }) },
+    });
+    prisma.trackingLink.findFirst.mockResolvedValue({ ...existing, campaignId: 'campaign_1' });
+
+    await linkService(prisma).updateLink('ws_1', 'tracking_1', { name: 'Інша назва' });
+
+    expect(clickEvent.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('повертає 404 для посилання з чужого кабінету', async () => {
     const prisma = linkPrisma();
     prisma.trackingLink.findFirst.mockResolvedValue(null);
