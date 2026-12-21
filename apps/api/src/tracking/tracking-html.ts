@@ -1,6 +1,10 @@
+import type { DestinationLabel } from './tracking-destination';
+
 export interface LandingPageContext {
   channelTitle: string;
   channelUsername: string | null;
+  /** Куди насправді веде посилання: канал, допис, бот, особистий чат. */
+  destination: DestinationLabel;
   landingTitle: string;
   landingDescription: string;
   telegramUrl: string;
@@ -217,7 +221,7 @@ function escapeHtml(text: string): string {
  * counted as a person. The page deliberately has no Telegram CTA or redirect:
  * a crawler must not consume a per-click invite or create attribution data.
  */
-export function renderTrackingPreviewPage(title: string, description: string): string {
+export function renderTrackingPreviewPage(title: string, description: string, badge = 'Telegram-канал'): string {
   const safeTitle = escapeHtml(title);
   const safeDescription = escapeHtml(description);
 
@@ -236,7 +240,7 @@ export function renderTrackingPreviewPage(title: string, description: string): s
 </head>
 <body>
   <div class="wrap">
-    <span class="badge">Telegram-канал</span>
+    <span class="badge">${escapeHtml(badge)}</span>
     <h1>${safeTitle}</h1>
     <p class="lead">${safeDescription}</p>
   </div>
@@ -250,7 +254,7 @@ export function renderTrackingPreviewPage(title: string, description: string): s
  * якщо переходу так і не сталося (CSS-затримка — працює і без JS).
  */
 export function renderRedirectPage(ctx: LandingPageContext, delaySeconds: number): string {
-  const channel = escapeHtml(ctx.channelTitle);
+  const channel = escapeHtml(ctx.destination.title);
   const telegramUrl = escapeHtml(ctx.telegramUrl);
   const privacyUrl = escapeHtml(ctx.privacyPolicyUrl);
   const delay = Math.max(0, Math.min(delaySeconds, 10));
@@ -301,7 +305,21 @@ export function renderLandingPage(ctx: LandingPageContext): string {
   const channel = escapeHtml(ctx.channelTitle);
   const telegramUrl = escapeHtml(ctx.telegramUrl);
   const privacyUrl = escapeHtml(ctx.privacyPolicyUrl);
-  const username = ctx.channelUsername ? `@${escapeHtml(ctx.channelUsername)}` : '';
+  const isChannel = ctx.destination.kind === 'channel' || ctx.destination.kind === 'post';
+  const username = isChannel && ctx.channelUsername ? `@${escapeHtml(ctx.channelUsername)}` : '';
+  const aboutChannel = isChannel
+    ? `
+    <div class="card">
+      <h2>Про канал</h2>
+      <ul>
+        <li>Канал: <strong>${channel}</strong></li>
+        <li>Підписка відбувається <strong>тільки вручну</strong> в Telegram</li>
+        <li>Ми <strong>не додаємо</strong> вас автоматично</li>
+        <li>Натискайте кнопку нижче, щоб відкрити канал у Telegram</li>
+      </ul>
+    </div>
+`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="uk">
@@ -316,28 +334,18 @@ export function renderLandingPage(ctx: LandingPageContext): string {
 </head>
 <body>
   <div class="wrap">
-    <span class="badge">Telegram-канал</span>
+    <span class="badge">${escapeHtml(ctx.destination.badge)}</span>
     <h1>${title}</h1>
     ${username ? `<p class="lead">${username}</p>` : ''}
     <p class="lead">${description}</p>
-
-    <div class="card">
-      <h2>Про канал</h2>
-      <ul>
-        <li>Канал: <strong>${channel}</strong></li>
-        <li>Підписка відбувається <strong>тільки вручну</strong> в Telegram</li>
-        <li>Ми <strong>не додаємо</strong> вас автоматично</li>
-        <li>Натискайте кнопку нижче, щоб відкрити канал у Telegram</li>
-      </ul>
-    </div>
-
+${aboutChannel}
     <div class="notice">
-      Ми фіксуємо джерело переходу, щоб власник каналу розумів ефективність реклами.
+      Ми фіксуємо джерело переходу, щоб ${isChannel ? 'власник каналу' : 'автор посилання'} розумів ефективність реклами.
       Події можуть передаватися в рекламні системи лише за наявності дозволених ідентифікаторів та відповідних підстав.
     </div>
 
     <a class="cta" href="${telegramUrl}" rel="noopener noreferrer">
-      Відкрити канал у Telegram
+      ${escapeHtml(ctx.destination.cta)}
     </a>
     <p class="no-js-note">Автоматичного переходу немає — ви самі обираєте, коли перейти.</p>
 
@@ -356,7 +364,7 @@ export function renderLandingPage(ctx: LandingPageContext): string {
  * Same static HTML for all user agents. No auto-redirect.
  */
 export function renderShortlinkPage(ctx: LandingPageContext): string {
-  const channel = escapeHtml(ctx.channelTitle);
+  const channel = escapeHtml(ctx.destination.title);
   const telegramUrl = escapeHtml(ctx.telegramUrl);
   const privacyUrl = escapeHtml(ctx.privacyPolicyUrl);
 
@@ -374,8 +382,12 @@ export function renderShortlinkPage(ctx: LandingPageContext): string {
   <div class="wrap">
     <h1>${channel}</h1>
     <div class="notice">
-      Ми фіксуємо джерело переходу, щоб власник каналу розумів ефективність реклами.
-      Підписка відбувається тільки вручну в Telegram. Ми не додаємо вас автоматично.
+      ${
+        ctx.destination.kind === 'channel' || ctx.destination.kind === 'post'
+          ? `Ми фіксуємо джерело переходу, щоб власник каналу розумів ефективність реклами.
+      Підписка відбувається тільки вручну в Telegram. Ми не додаємо вас автоматично.`
+          : 'Ми фіксуємо джерело переходу, щоб автор посилання розумів ефективність реклами.'
+      }
     </div>
     <a class="cta" href="${telegramUrl}" rel="noopener noreferrer">Перейти до Telegram</a>
     <div class="footer">
