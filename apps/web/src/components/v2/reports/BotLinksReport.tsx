@@ -30,7 +30,7 @@ export function BotLinksReport({ rows }: { rows: BotLinkReportRow[] }) {
                 {!row.isActive && <span className="ml-2"><Badge tone="neutral">Архівне</Badge></span>}
               </p>
             </div>
-            <dl className="grid grid-cols-4 gap-3 text-right text-sm tabular-nums sm:min-w-[380px]">
+            <dl className="grid grid-cols-2 gap-3 text-sm tabular-nums sm:min-w-[380px] sm:grid-cols-4 sm:text-right">
               <div><dt className="text-[11px] text-slate-400">Кліки</dt><dd className="font-semibold">{row.clicks}</dd></div>
               <div><dt className="text-[11px] text-slate-400">Запустили бота</dt><dd className="font-semibold">{row.starts}</dd></div>
               <div>
