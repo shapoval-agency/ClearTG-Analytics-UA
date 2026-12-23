@@ -58,6 +58,17 @@ export function isDigestDue(schedule: DigestSchedule, now: Date) {
   return true;
 }
 
+/**
+ * Посилання «Деталі» у зведенні: якщо зведення про один канал, «Звіти»
+ * відкриваються одразу на ньому (той самий `?channelId=`, що ставить фільтр
+ * у кабінеті). Для кількох каналів фільтр один не задати — лишаємо «Усі канали».
+ */
+export function digestDetailsPath(channelIds: string[]) {
+  const params = new URLSearchParams({ period: '7d' });
+  if (channelIds.length === 1) params.set('channelId', channelIds[0]);
+  return `/v2/reports?${params.toString()}`;
+}
+
 export function buildDigestImportantChange(input: {
   subscriptions: number;
   previousSubscriptions: number;
@@ -757,7 +768,7 @@ export class BotAdminService {
     const channelLabel = activeChannels.length <= 3
       ? activeChannels.map((channel) => channel.title).join(', ')
       : `${activeChannels.length} каналів`;
-    const detailsUrl = this.cabinetUrl('/v2/reports?period=7d');
+    const detailsUrl = this.cabinetUrl(digestDetailsPath(channelIds));
 
     return (
       `${days === 7 ? '📅 Тижневе' : '🌅 Щоденне'} зведення ClearTG\n\n` +
