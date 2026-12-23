@@ -2,6 +2,7 @@ import { Card } from '@/components/v2/ui';
 import { formatDateUk } from '@/lib/labels';
 import type { ConversionSettings } from '@/app/v2/actions';
 import { RecentEvents } from './RecentEvents';
+import { RetryFailedButton } from './RetryFailedButton';
 
 const STATUS_ROWS: Array<{ key: string; label: string; tone: string; hint: string }> = [
   { key: 'SENT', label: 'Відправлено', tone: 'text-emerald-700', hint: 'Рекламна система прийняла подію' },
@@ -9,7 +10,7 @@ const STATUS_ROWS: Array<{ key: string; label: string; tone: string; hint: strin
   { key: 'SKIPPED_UNSUBSCRIBED', label: 'Відсіяно', tone: 'text-slate-700', hint: 'Людина відписалась до відправки' },
   { key: 'SKIPPED_NO_CONSENT', label: 'Без згоди', tone: 'text-amber-700', hint: 'Людина не дала згоду на передачу даних рекламі' },
   { key: 'SKIPPED_NO_IDENTIFIER', label: 'Не було чим зіставити', tone: 'text-slate-500', hint: 'У кліку немає fbclid / gclid / _ga для підключеної системи' },
-  { key: 'FAILED', label: 'Помилка', tone: 'text-red-700', hint: 'Рекламна система відхилила подію' },
+  { key: 'FAILED', label: 'Помилка', tone: 'text-red-700', hint: 'Рекламна система відхилила подію після всіх спроб' },
 ];
 
 const PLATFORM_LABELS: Record<string, string> = { META: 'Meta', GA4: 'GA4', GOOGLE_ADS: 'Google Ads', TIKTOK: 'TikTok' };
@@ -89,6 +90,7 @@ export function DeliverySummary({ settings }: { settings: ConversionSettings }) 
       {settings.recentFailures.length > 0 && (
         <div className="mt-4">
           <h3 className="mb-2 text-sm font-bold text-[#102044]">Останні помилки</h3>
+          {(settings.last30Days.FAILED ?? 0) > 0 && <RetryFailedButton />}
           <ul className="space-y-2 text-sm">
             {settings.recentFailures.map((f, i) => (
               <li key={i} className="rounded-lg border border-red-100 bg-red-50/60 p-2.5">

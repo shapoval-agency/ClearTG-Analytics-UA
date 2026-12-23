@@ -12,6 +12,17 @@ import { resolveFrontendUrl } from '../common/public-app-url';
 
 type Sender = (workspaceId: string, payload: ConversionPayload) => Promise<DeliveryResult>;
 
+/**
+ * S3-04: тимчасовий збій (мережа, 5xx, 429) варто повторити; постійна відмова
+ * (неправильний токен, 4xx) від повтору не зміниться — її повторюють вручну
+ * після виправлення («Повторити» в «Останніх помилках»).
+ */
+export function isTransientFailure(result: DeliveryResult) {
+  if (result.success || result.skipped) return false;
+  const status = result.responseStatus;
+  return status === undefined || status === 429 || status >= 500;
+}
+
 @Processor(CONVERSION_QUEUE)
 export class ConversionDeliveryProcessor extends WorkerHost {
   constructor(
@@ -25,6 +36,7 @@ export class ConversionDeliveryProcessor extends WorkerHost {
   }
 
   async process(job: Job<{ conversionEventId: string }>) {
+    const finalAttempt = (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
     const event = await this.prisma.conversionEvent.findUnique({
       where: { id: job.data.conversionEventId },
       include: {
@@ -68,6 +80,14 @@ export class ConversionDeliveryProcessor extends WorkerHost {
       eventSourceUrl,
     };
 
+    // Системи, які вже прийняли цю подію (на попередній спробі), вдруге її не отримують.
+    const alreadySent = new Set(
+      (await this.prisma.conversionDeliveryLog.findMany({
+        where: { conversionEventId: event.id, status: ConversionEventStatus.SENT },
+        select: { platform: true },
+      })).map((log) => log.platform),
+    );
+
     const eligibility = event.eligibilityFlags as Record<string, { eligible: boolean }>;
     const senders: Array<[string, ConversionPlatform, Sender]> = [
       ['meta', ConversionPlatform.META, (w, p) => this.meta.sendEvent(w, p)],
@@ -78,16 +98,18 @@ export class ConversionDeliveryProcessor extends WorkerHost {
 
     const deliveries: Array<{ platform: ConversionPlatform; result: DeliveryResult }> = [];
     for (const [key, platform, send] of senders) {
-      if (!eligibility?.[key]?.eligible) continue;
+      if (!eligibility?.[key]?.eligible || alreadySent.has(platform)) continue;
       deliveries.push({ platform, result: await send(event.workspaceId, payload) });
     }
 
     // «Пропущено» (інтеграцію вимкнули, немає дії для цієї цілі) — не помилка.
     const attempted = deliveries.filter((d) => !d.result.skipped);
-    const status =
-      attempted.length === 0
+    const retryLater = !finalAttempt && deliveries.some((d) => isTransientFailure(d.result));
+    const status = retryLater
+      ? ConversionEventStatus.PENDING
+      : attempted.length === 0 && alreadySent.size === 0
         ? ConversionEventStatus.SKIPPED_NO_IDENTIFIER
-        : attempted.some((d) => d.result.success)
+        : alreadySent.size > 0 || attempted.some((d) => d.result.success)
           ? ConversionEventStatus.SENT
           : ConversionEventStatus.FAILED;
 
@@ -110,5 +132,8 @@ export class ConversionDeliveryProcessor extends WorkerHost {
         },
       });
     }
+
+    // Подія лишається PENDING, а черга повторить її з паузою (DELIVERY_JOB_OPTIONS).
+    if (retryLater) throw new Error('Тимчасовий збій доставки конверсії — повтор пізніше');
   }
 }

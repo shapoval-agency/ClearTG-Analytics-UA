@@ -18,6 +18,14 @@ import { toRecentEvent } from './recent-events';
 
 export const CONVERSION_QUEUE = 'conversion-delivery';
 
+/** S3-04: до 4 спроб з паузою 1 → 2 → 4 хв при тимчасових збоях. */
+export const DELIVERY_JOB_OPTIONS = {
+  attempts: 4,
+  backoff: { type: 'exponential' as const, delay: 60_000 },
+  removeOnComplete: 1000,
+  removeOnFail: 1000,
+};
+
 interface CreateEventInput {
   workspaceId: string;
   channelId: string | null;
@@ -231,6 +239,28 @@ export class ConversionService {
     };
   }
 
+  /**
+   * S3-04: ручний повтор подій з помилкою за 30 днів — після того, як
+   * виправили підключення. Системи, що вже прийняли подію, її не отримають.
+   */
+  async retryFailed(workspaceId: string) {
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const failed = await this.prisma.conversionEvent.findMany({
+      where: { workspaceId, status: ConversionEventStatus.FAILED, createdAt: { gte: since } },
+      select: { id: true },
+      take: 500,
+    });
+    if (failed.length === 0) return { queued: 0 };
+    await this.prisma.conversionEvent.updateMany({
+      where: { id: { in: failed.map((e) => e.id) }, status: ConversionEventStatus.FAILED },
+      data: { status: ConversionEventStatus.PENDING },
+    });
+    for (const { id } of failed) {
+      await this.deliveryQueue.add('deliver', { conversionEventId: id }, DELIVERY_JOB_OPTIONS);
+    }
+    return { queued: failed.length };
+  }
+
   async updateSettings(
     workspaceId: string,
     data: { conversionDelayHours?: number; skipQuickUnsubscribes?: boolean; sendReachEvent?: boolean; sendGiftEvent?: boolean },
@@ -288,7 +318,7 @@ export class ConversionService {
       await this.deliveryQueue.add(
         'deliver',
         { conversionEventId: conversionEvent.id },
-        delayMs > 0 ? { delay: delayMs } : {},
+        { ...DELIVERY_JOB_OPTIONS, ...(delayMs > 0 ? { delay: delayMs } : {}) },
       );
     }
 

@@ -56,4 +56,12 @@ describe('buildSubscriberActions (S2-22)', () => {
     const actions = buildSubscriberActions(dossier({ attribution: null, retainedD1: null }));
     expect(actions.map((a) => a.key)).toEqual(['subscribe']);
   });
+
+  it('S3-11: показує відсіяну конверсію людською мовою', () => {
+    const actions = buildSubscriberActions(dossier({
+      conversions: [{ eventName: 'TG_Subscribe', eventTime: '2026-11-02T10:00:00Z', status: 'SKIPPED_UNSUBSCRIBED' }],
+    }));
+    expect(actions.find((a) => a.label.startsWith('Конверсія'))?.label)
+      .toBe('Конверсія «Підписка» — відсіяно: відписався до відправки');
+  });
 });

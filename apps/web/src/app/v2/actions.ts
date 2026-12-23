@@ -635,6 +635,13 @@ export async function updateConversionSettingsV2Action(data: Partial<Pick<Conver
   return { error: res.error };
 }
 
+/** S3-04: повторити події з помилкою після виправлення підключення. */
+export async function retryFailedConversionsV2Action() {
+  const res = await adsRequest<{ queued: number }>('/api/conversion-settings/retry-failed', { method: 'POST' },
+    'Не вдалося поставити події на повтор');
+  return { error: res.error, queued: res.data?.queued ?? 0 };
+}
+
 /* ─── Адміністратор платформи ─────────────────────────────────────── */
 
 /**
