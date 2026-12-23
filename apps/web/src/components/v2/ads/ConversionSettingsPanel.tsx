@@ -59,6 +59,20 @@ export function ConversionSettingsPanel({ initial }: { initial: ConversionSettin
           Відправляється лише підписка, пов’язана з рекламним кліком. Органіку й «джерело не визначено» ми не передаємо.
         </div>
 
+        <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm">
+          <input type="checkbox" className="mt-1" disabled={pending} checked={settings.adConsentByClient ?? false}
+            onChange={(e) => save({ adConsentByClient: e.target.checked })} />
+          <span className="min-w-0">
+            <span className="block font-medium text-slate-900">Згоду на рекламну аналітику я отримую сам</span>
+            <span className="block text-slate-600">
+              Без цієї позначки підписка йде в рекламу, лише якщо ваш сайт передав у посилання згоду людини
+              (marketing_storage, ad_user_data). Якщо реклама веде одразу в Telegram, сайту з банером немає — і без
+              позначки в рекламу не піде нічого. Позначаючи, ви берете на себе відповідальність за згоду (або її не
+              вимагає закон вашого ринку). Явну відмову з вашого сайту ми все одно поважаємо.
+            </span>
+          </span>
+        </label>
+
         <div>
           <label htmlFor="conversion-delay" className="mb-1 block text-sm font-bold text-[#102044]">
             Коли відправляти підписку

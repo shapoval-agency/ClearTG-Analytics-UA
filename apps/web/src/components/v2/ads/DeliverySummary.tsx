@@ -46,8 +46,9 @@ export function DeliverySummary({ settings }: { settings: ConversionSettings }) 
           </dl>
           {(settings.last30Days.SKIPPED_NO_CONSENT ?? 0) > 0 && (
             <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              Частина підписок не передана, бо людина не дала згоду на рекламну аналітику. Згода передається з
-              вашого сайту параметрами посилання (marketing_storage, ad_user_data). Без неї ми дані в рекламу не відправляємо.
+              Частина підписок не передана, бо згоди людини на рекламну аналітику не було. Згода передається з
+              вашого сайту параметрами посилання (marketing_storage, ad_user_data). Якщо реклама веде одразу в Telegram
+              і згоду ви отримуєте самі, увімкніть «Згоду на рекламну аналітику я отримую сам» у блоці «Що передаємо в рекламу».
             </p>
           )}
           {settings.byEvent.some((e) => e.eventName !== 'TG_Subscribe') && (

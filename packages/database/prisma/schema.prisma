@@ -58,6 +58,10 @@ model Workspace {
   sendReachEvent         Boolean @default(false) @map("send_reach_event")
   // S3-16: окрема ціль «забрав подарок».
   sendGiftEvent          Boolean @default(false) @map("send_gift_event")
+  // Згоду на рекламну аналітику клієнт отримує на своєму боці (або вона не потрібна
+  // за законом його ринку) — тоді підписки йдуть у рекламу без параметрів згоди
+  // в посиланні. Явну відмову ("denied") з сайту клієнта все одно поважаємо.
+  adConsentByClient      Boolean @default(false) @map("ad_consent_by_client")
 
   members              WorkspaceMember[]
   channels             Channel[]

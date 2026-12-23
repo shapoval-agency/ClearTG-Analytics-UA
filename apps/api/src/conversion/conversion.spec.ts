@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { applyClientConsent } from '@cleartg/shared';
 import { ConversionService } from './conversion.service';
 import { ConversionDeliveryProcessor, isTransientFailure } from './conversion.processor';
 
@@ -7,7 +8,9 @@ const granted = {
   ad_personalization: 'granted', meta_allowed: true, google_allowed: true, tiktok_allowed: true, ga4_allowed: true,
 };
 
-function servicePrisma(opts: { meta?: number; googleAds?: number; ga4?: number; click?: Record<string, unknown> | null } = {}) {
+function servicePrisma(opts: {
+  meta?: number; googleAds?: number; ga4?: number; click?: Record<string, unknown> | null; consentByClient?: boolean;
+} = {}) {
   const click = opts.click === undefined
     ? { id: 'click_1', gclid: 'g1', fbclid: null, consentSnapshot: granted }
     : opts.click;
@@ -29,6 +32,7 @@ function servicePrisma(opts: { meta?: number; googleAds?: number; ga4?: number; 
       findFirst: vi.fn().mockResolvedValue(null),
     },
     clickEvent: { findUnique: vi.fn() },
+    workspace: { findUnique: vi.fn().mockResolvedValue({ adConsentByClient: opts.consentByClient ?? false }) },
   };
 }
 
@@ -56,6 +60,15 @@ describe('ConversionService (stage 03)', () => {
     expect(flags.meta.eligible).toBe(false); // Meta підключена, але fbclid немає
     expect(queue.add).toHaveBeenCalledWith('deliver', { conversionEventId: 'conv_1' },
       expect.objectContaining({ delay: 24 * 60 * 60 * 1000, attempts: 4 }));
+  });
+
+  it('без згоди в посиланні подія пропускається, з галочкою кабінету — йде в рекламу', async () => {
+    const click = { id: 'click_1', gclid: 'g1', fbclid: null, consentSnapshot: null };
+    const off = build(servicePrisma({ googleAds: 1, click }));
+    expect((await off.service.createSubscribeEvent('m1'))?.status).toBe('SKIPPED_NO_CONSENT');
+
+    const on = build(servicePrisma({ googleAds: 1, click, consentByClient: true }));
+    expect((await on.service.createSubscribeEvent('m1'))?.status).toBe('PENDING');
   });
 
   it('S3-02: підписка без рекламного кліку не відправляється', async () => {
@@ -240,5 +253,29 @@ describe('S3-04: повтор доставки', () => {
       data: { status: 'PENDING' },
     });
     expect(queue.add).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('applyClientConsent', () => {
+  const unknown = {
+    analytics_storage: 'unknown', marketing_storage: 'unknown', ad_user_data: 'unknown', ad_personalization: 'unknown',
+    meta_allowed: false, google_allowed: false, tiktok_allowed: false, ga4_allowed: false,
+  } as const;
+
+  it('без галочки нічого не змінює', () => {
+    expect(applyClientConsent(unknown, false)).toEqual(unknown);
+  });
+
+  it('з галочкою невідома згода стає дозволом для всіх систем', () => {
+    const c = applyClientConsent(unknown, true);
+    expect([c.meta_allowed, c.google_allowed, c.tiktok_allowed, c.ga4_allowed]).toEqual([true, true, true, true]);
+    expect(c.source).toBe('workspace_setting');
+  });
+
+  it('явну відмову з сайту клієнта галочка не перекриває', () => {
+    const c = applyClientConsent({ ...unknown, marketing_storage: 'denied', analytics_storage: 'granted', ga4_allowed: true }, true);
+    expect(c.meta_allowed).toBe(false);
+    expect(c.google_allowed).toBe(false);
+    expect(c.ga4_allowed).toBe(true);
   });
 });

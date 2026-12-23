@@ -3,6 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  applyClientConsent,
   buildConversionEligibility,
   resolveConversionDelayMinutes,
   resolveConversionStatus,
@@ -167,7 +168,7 @@ export class ConversionService {
     const [workspace, connected, byStatus, byEvent, recentFailures, recentDeliveries, recentEvents] = await Promise.all([
       this.prisma.workspace.findUniqueOrThrow({
         where: { id: workspaceId },
-        select: { conversionDelayHours: true, skipQuickUnsubscribes: true, sendReachEvent: true, sendGiftEvent: true },
+        select: { conversionDelayHours: true, skipQuickUnsubscribes: true, sendReachEvent: true, sendGiftEvent: true, adConsentByClient: true },
       }),
       this.getConnectedPlatforms(workspaceId),
       this.prisma.conversionEvent.groupBy({
@@ -263,7 +264,7 @@ export class ConversionService {
 
   async updateSettings(
     workspaceId: string,
-    data: { conversionDelayHours?: number; skipQuickUnsubscribes?: boolean; sendReachEvent?: boolean; sendGiftEvent?: boolean },
+    data: { conversionDelayHours?: number; skipQuickUnsubscribes?: boolean; sendReachEvent?: boolean; sendGiftEvent?: boolean; adConsentByClient?: boolean },
   ) {
     await this.prisma.workspace.update({ where: { id: workspaceId }, data });
     return this.getSettings(workspaceId);
@@ -287,9 +288,14 @@ export class ConversionService {
   }
 
   private async createEvent(input: CreateEventInput) {
-    const connected = await this.getConnectedPlatforms(input.workspaceId);
-    const consent =
-      (input.clickEvent?.consentSnapshot as unknown as ConsentSnapshot | undefined) ?? DEFAULT_CONSENT;
+    const [connected, workspace] = await Promise.all([
+      this.getConnectedPlatforms(input.workspaceId),
+      this.prisma.workspace.findUnique({ where: { id: input.workspaceId }, select: { adConsentByClient: true } }),
+    ]);
+    const consent = applyClientConsent(
+      (input.clickEvent?.consentSnapshot as unknown as ConsentSnapshot | undefined) ?? DEFAULT_CONSENT,
+      workspace?.adConsentByClient ?? false,
+    );
     const eligibility = buildConversionEligibility({ consent, click: input.clickEvent, connected });
     const status = resolveConversionStatus(eligibility);
     if (status === null) return null; // жодна платформа не підключена — нічого фіксувати

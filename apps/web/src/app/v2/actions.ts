@@ -599,6 +599,8 @@ export interface ConversionSettings {
   skipQuickUnsubscribes: boolean;
   sendReachEvent: boolean;
   sendGiftEvent: boolean;
+  /** Згоду на рекламну аналітику клієнт отримує сам. Нема в старому API. */
+  adConsentByClient?: boolean;
   connected: string[];
   last30Days: Record<string, number>;
   byEvent: Array<{ eventName: string; status: string; count: number }>;
@@ -629,7 +631,7 @@ export interface RecentConversionEvent {
 }
 
 export async function updateConversionSettingsV2Action(data: Partial<Pick<ConversionSettings,
-  'conversionDelayHours' | 'skipQuickUnsubscribes' | 'sendReachEvent' | 'sendGiftEvent'>>) {
+  'conversionDelayHours' | 'skipQuickUnsubscribes' | 'sendReachEvent' | 'sendGiftEvent' | 'adConsentByClient'>>) {
   const res = await adsRequest<ConversionSettings>('/api/conversion-settings', { method: 'PUT', json: data },
     'Не вдалося зберегти налаштування');
   return { error: res.error };

@@ -25,6 +25,11 @@ class UpdateConversionSettingsDto {
   @IsOptional()
   @IsBoolean()
   sendGiftEvent?: boolean;
+
+  /** Згоду на рекламну аналітику клієнт отримує сам. */
+  @IsOptional()
+  @IsBoolean()
+  adConsentByClient?: boolean;
 }
 
 /** Налаштування того, що й коли йде в рекламні кабінети (етап 03). */
