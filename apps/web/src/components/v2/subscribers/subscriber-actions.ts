@@ -8,10 +8,20 @@ export interface SubscriberAction {
   tone: 'neutral' | 'ok' | 'warn';
 }
 
-const CONVERSION_STATUS: Record<string, string> = {
+/** S3-11: стан конверсії людини — чекає / передано / відсіяно / помилка. */
+export const CONVERSION_STATUS: Record<string, string> = {
   SENT: 'передано в рекламний кабінет',
   PENDING: 'чекає відправки в рекламний кабінет',
   FAILED: 'не вдалося передати в рекламний кабінет',
+  SKIPPED_UNSUBSCRIBED: 'відсіяно: відписався до відправки',
+  SKIPPED_NO_CONSENT: 'не передано: немає згоди на рекламну аналітику',
+  SKIPPED_NO_IDENTIFIER: 'не передано: у кліку немає рекламної мітки (fbclid / gclid)',
+};
+
+const CONVERSION_NAMES: Record<string, string> = {
+  TG_Subscribe: 'Підписка',
+  TG_Reached_Telegram: 'Дійшов до Telegram',
+  LeadMagnet_Claimed: 'Забрав подарок',
 };
 
 /**
@@ -44,7 +54,7 @@ export function buildSubscriberActions(dossier: SubscriberDossier): SubscriberAc
     const status = CONVERSION_STATUS[conversion.status] ?? 'не передається в рекламний кабінет';
     actions.push({
       key: `conv-${conversion.eventName}-${conversion.eventTime}`,
-      label: `Конверсія «${conversion.eventName}» — ${status}`,
+      label: `Конверсія «${CONVERSION_NAMES[conversion.eventName] ?? conversion.eventName}» — ${status}`,
       at: conversion.eventTime,
       tone: conversion.status === 'FAILED' ? 'warn' : 'neutral',
     });

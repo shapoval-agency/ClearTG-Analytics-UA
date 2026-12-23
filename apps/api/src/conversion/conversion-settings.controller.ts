@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put } from '@nestjs/common';
 import { IsBoolean, IsIn, IsOptional } from 'class-validator';
 import { CONVERSION_DELAY_HOURS } from '@cleartg/shared';
 import { RequiresWorkspace } from '../common/decorators/auth.decorator';
@@ -42,5 +42,12 @@ export class ConversionSettingsController {
   @Put()
   update(@Body() dto: UpdateConversionSettingsDto, @WorkspaceId() workspaceId: string) {
     return this.conversion.updateSettings(workspaceId, dto);
+  }
+
+  /** S3-04: повторити події з помилкою (після виправлення підключення). */
+  @RequiresWorkspace()
+  @Post('retry-failed')
+  retryFailed(@WorkspaceId() workspaceId: string) {
+    return this.conversion.retryFailed(workspaceId);
   }
 }

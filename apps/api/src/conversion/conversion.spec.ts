@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ConversionService } from './conversion.service';
-import { ConversionDeliveryProcessor } from './conversion.processor';
+import { ConversionDeliveryProcessor, isTransientFailure } from './conversion.processor';
 
 const granted = {
   analytics_storage: 'granted', marketing_storage: 'granted', ad_user_data: 'granted',
@@ -54,7 +54,8 @@ describe('ConversionService (stage 03)', () => {
     const flags = prisma.conversionEvent.create.mock.calls[0][0].data.eligibilityFlags;
     expect(flags.google_ads.eligible).toBe(true);
     expect(flags.meta.eligible).toBe(false); // Meta підключена, але fbclid немає
-    expect(queue.add).toHaveBeenCalledWith('deliver', { conversionEventId: 'conv_1' }, { delay: 24 * 60 * 60 * 1000 });
+    expect(queue.add).toHaveBeenCalledWith('deliver', { conversionEventId: 'conv_1' },
+      expect.objectContaining({ delay: 24 * 60 * 60 * 1000, attempts: 4 }));
   });
 
   it('S3-02: підписка без рекламного кліку не відправляється', async () => {
@@ -90,14 +91,21 @@ describe('ConversionService (stage 03)', () => {
   });
 });
 
-function processorSetup(event: Record<string, unknown>, results: Record<string, unknown> = {}) {
+function processorSetup(
+  event: Record<string, unknown>,
+  results: Record<string, unknown> = {},
+  alreadySent: string[] = [],
+) {
   const prisma = {
     conversionEvent: {
       findUnique: vi.fn().mockResolvedValue(event),
       update: vi.fn().mockResolvedValue({}),
     },
     clickEvent: { findUnique: vi.fn().mockResolvedValue(null) },
-    conversionDeliveryLog: { create: vi.fn().mockResolvedValue({}) },
+    conversionDeliveryLog: {
+      create: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue(alreadySent.map((platform) => ({ platform }))),
+    },
   };
   const sender = (key: string) => ({ sendEvent: vi.fn().mockResolvedValue(results[key] ?? { success: true }) });
   const meta = sender('meta'); const ga4 = sender('ga4'); const ads = sender('google_ads'); const tiktok = sender('tiktok');
@@ -165,5 +173,72 @@ describe('ConversionDeliveryProcessor (stage 03)', () => {
     const { processor, meta } = processorSetup({ ...baseEvent, status: 'SENT' });
     await processor.process({ data: { conversionEventId: 'conv_1' } } as never);
     expect(meta.sendEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('S3-04: повтор доставки', () => {
+  const job = (attemptsMade: number) =>
+    ({ data: { conversionEventId: 'conv_1' }, attemptsMade, opts: { attempts: 4 } }) as never;
+
+  it('тимчасовий збій — подія лишається PENDING, а черга повторить', async () => {
+    const { processor, prisma } = processorSetup(baseEvent, {
+      meta: { success: false, responseStatus: 503, error: 'unavailable' },
+      google_ads: { success: false, error: 'network' },
+    });
+    await expect(processor.process(job(0))).rejects.toThrow('повтор');
+    expect(prisma.conversionEvent.update).toHaveBeenCalledWith({ where: { id: 'conv_1' }, data: { status: 'PENDING' } });
+    expect(prisma.conversionDeliveryLog.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('остання спроба — FAILED без повтору', async () => {
+    const { processor, prisma } = processorSetup(baseEvent, {
+      meta: { success: false, responseStatus: 503 },
+      google_ads: { success: false, responseStatus: 500 },
+    });
+    await processor.process(job(3));
+    expect(prisma.conversionEvent.update).toHaveBeenCalledWith({ where: { id: 'conv_1' }, data: { status: 'FAILED' } });
+  });
+
+  it('постійна відмова (4xx) не повторюється автоматично', async () => {
+    const { processor, prisma } = processorSetup(baseEvent, {
+      meta: { success: false, responseStatus: 400, error: 'Invalid token' },
+      google_ads: { success: false, responseStatus: 403, error: 'denied' },
+    });
+    await processor.process(job(0));
+    expect(prisma.conversionEvent.update).toHaveBeenCalledWith({ where: { id: 'conv_1' }, data: { status: 'FAILED' } });
+  });
+
+  it('система, що вже прийняла подію, не отримує її вдруге', async () => {
+    const { processor, prisma, meta, ads } = processorSetup(baseEvent, { google_ads: { success: true } }, ['META']);
+    await processor.process(job(1));
+    expect(meta.sendEvent).not.toHaveBeenCalled();
+    expect(ads.sendEvent).toHaveBeenCalled();
+    expect(prisma.conversionEvent.update).toHaveBeenCalledWith({ where: { id: 'conv_1' }, data: { status: 'SENT' } });
+  });
+
+  it('isTransientFailure: мережа, 429 і 5xx — так; 4xx, успіх і пропуск — ні', () => {
+    expect(isTransientFailure({ success: false })).toBe(true);
+    expect(isTransientFailure({ success: false, responseStatus: 429 })).toBe(true);
+    expect(isTransientFailure({ success: false, responseStatus: 502 })).toBe(true);
+    expect(isTransientFailure({ success: false, responseStatus: 400 })).toBe(false);
+    expect(isTransientFailure({ success: true })).toBe(false);
+    expect(isTransientFailure({ success: false, skipped: true })).toBe(false);
+  });
+
+  it('ручний повтор переводить FAILED у PENDING і ставить у чергу', async () => {
+    const prisma = {
+      conversionEvent: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'c1' }, { id: 'c2' }]),
+        updateMany: vi.fn().mockResolvedValue({ count: 2 }),
+      },
+    };
+    const queue = { add: vi.fn().mockResolvedValue(undefined) };
+    const service = new ConversionService(prisma as never, queue as never);
+    expect(await service.retryFailed('ws')).toEqual({ queued: 2 });
+    expect(prisma.conversionEvent.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['c1', 'c2'] }, status: 'FAILED' },
+      data: { status: 'PENDING' },
+    });
+    expect(queue.add).toHaveBeenCalledTimes(2);
   });
 });
