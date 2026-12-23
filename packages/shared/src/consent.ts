@@ -110,3 +110,23 @@ export function confidenceLabel(score: number): string {
   if (score >= 0.25) return 'low';
   return 'unknown';
 }
+
+/**
+ * Налаштування кабінету «Згоду отримано на моєму боці»: якщо посилання не
+ * передало згоду, вважаємо її наданою. Явна відмова ("denied") з сайту
+ * клієнта лишається відмовою — її ми не перекриваємо.
+ */
+export function applyClientConsent(consent: ConsentSnapshot, consentByClient: boolean): ConsentSnapshot {
+  if (!consentByClient) return consent;
+  const adsDenied = consent.marketing_storage === 'denied' || consent.ad_user_data === 'denied';
+  const analyticsDenied = consent.analytics_storage === 'denied';
+  if (adsDenied && analyticsDenied) return consent;
+  return {
+    ...consent,
+    meta_allowed: adsDenied ? consent.meta_allowed : true,
+    google_allowed: adsDenied ? consent.google_allowed : true,
+    tiktok_allowed: adsDenied ? consent.tiktok_allowed : true,
+    ga4_allowed: analyticsDenied ? consent.ga4_allowed : true,
+    source: 'workspace_setting',
+  };
+}
