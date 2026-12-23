@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDigestImportantChange, classifyDigestSendError, isDigestDue } from './bot-admin.service';
+import { buildDigestImportantChange, classifyDigestSendError, digestDetailsPath, isDigestDue } from './bot-admin.service';
 
 describe('isDigestDue', () => {
   const base = {
@@ -63,5 +63,15 @@ describe('classifyDigestSendError', () => {
   it('інше — загальна помилка', () => {
     expect(classifyDigestSendError(new Error('network'))).toBe('SEND_FAILED');
     expect(classifyDigestSendError(null)).toBe('SEND_FAILED');
+  });
+});
+
+describe('digestDetailsPath', () => {
+  it('зведення про один канал відкриває «Звіти» на цьому каналі', () => {
+    expect(digestDetailsPath(['ch_1'])).toBe('/v2/reports?period=7d&channelId=ch_1');
+  });
+
+  it('для кількох каналів лишає «Усі канали»', () => {
+    expect(digestDetailsPath(['ch_1', 'ch_2'])).toBe('/v2/reports?period=7d');
   });
 });
