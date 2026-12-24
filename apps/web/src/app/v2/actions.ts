@@ -747,6 +747,38 @@ export async function giftStatsV2Action(id: string) {
   return { error: res.error, stats: res.data };
 }
 
+/* ─── Розсилки через бота клієнта (S4-07…S4-10) ────────────────────── */
+
+export type MailingAudienceInput = { kind: 'all' } | { kind: 'link' | 'campaign' | 'gift'; id: string };
+
+export interface MailingPreview {
+  inBot: number;
+  blocked: number;
+  optedOut: number;
+  available: number;
+  estimatedSeconds: number;
+}
+
+export async function previewMailingV2Action(botConnectionId: string, audience: MailingAudienceInput) {
+  const res = await giftRequest<MailingPreview>('/api/mailings/preview',
+    { method: 'POST', json: { botConnectionId, audience }, revalidate: false }, 'Не вдалося порахувати аудиторію');
+  return { error: res.error, preview: res.data };
+}
+
+export async function createMailingV2Action(input: { botConnectionId: string; content: string; audience: MailingAudienceInput; withUnsubscribe: boolean }) {
+  const res = await giftRequest<{ id: string }>('/api/mailings', { method: 'POST', json: input, revalidate: false },
+    'Не вдалося запустити розсилку');
+  if (!res.error) revalidatePath('/v2/links/mailings');
+  return { error: res.error };
+}
+
+export async function cancelMailingV2Action(id: string) {
+  const res = await giftRequest(`/api/mailings/${encodeURIComponent(id)}/cancel`, { method: 'POST', json: {}, revalidate: false },
+    'Не вдалося зупинити розсилку');
+  if (!res.error) revalidatePath('/v2/links/mailings');
+  return { error: res.error };
+}
+
 /* ─── API для CRM (S4-12, S4-13) ─────────────────────────────────────── */
 
 export interface ApiKeyItem {

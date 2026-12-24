@@ -133,7 +133,7 @@ describe('S4-02: подарунок через бота клієнта', () => {
         findUnique: vi.fn().mockResolvedValue({ id: 'conn1', workspaceId: 'ws1' }),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
-      botStartEvent: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+      botStartEvent: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       clickEvent: { findFirst: vi.fn() },
       subscriberProfile: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     };
@@ -156,14 +156,16 @@ describe('S4-02: подарунок через бота клієнта', () => {
     ...extra,
   });
 
-  it('/start lm_<slug> показує подарунок цього кабінету і не пише перехід у бота', async () => {
+  it('/start lm_<slug> показує подарунок і записує людину як «прийшла по подарунок»', async () => {
     const { runtime, prisma, leadMagnet } = setup();
     await runtime.startBot('conn1', 'token');
     const c = ctx({ match: 'lm_abc12345' });
     await handlers.get('command:start')!(c);
     expect(leadMagnet.handleStart).toHaveBeenCalledWith('42', 'abc12345', { workspaceId: 'ws1' });
     expect(c.reply).toHaveBeenCalledWith('intro', expect.objectContaining({ reply_markup: expect.anything() }));
-    expect(prisma.botStartEvent.create).not.toHaveBeenCalled();
+    expect(prisma.botStartEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ botConnectionId: 'conn1', telegramUserId: '42', clickEventId: null, viaGift: true }),
+    });
   });
 
   it('«Отримати» видає матеріал і файл через цього ж бота', async () => {
@@ -176,14 +178,43 @@ describe('S4-02: подарунок через бота клієнта', () => {
     expect(leadMagnet.sendGiftFile).toHaveBeenCalledWith(42, 'gift1', expect.objectContaining({ botKey: 'conn1' }));
   });
 
-  it('/stop відписує лише в межах кабінету цього бота', async () => {
+  it('/stop відписує лише в межах кабінету цього бота і від розсилок цього бота', async () => {
     const { runtime, prisma } = setup();
     await runtime.startBot('conn1', 'token');
     const c = ctx({});
     await handlers.get('command:stop')!(c);
+    expect(prisma.botStartEvent.updateMany).toHaveBeenCalledWith({
+      where: { botConnectionId: 'conn1', telegramUserId: '42' },
+      data: { optedOutAt: expect.any(Date) },
+    });
     expect(prisma.subscriberProfile.updateMany).toHaveBeenCalledWith({
       where: { telegramUserId: '42', workspaceId: 'ws1' },
       data: { botOptedOut: true },
+    });
+  });
+});
+
+describe('S4-07: повторний /start', () => {
+  it('за посиланням після подарунка — стає переходом за посиланням і знімає відписку', async () => {
+    handlers.clear();
+    startMock.mockReset();
+    startMock.mockReturnValue(new Promise(() => undefined));
+    const prisma = {
+      telegramBotConnection: { findUnique: vi.fn().mockResolvedValue({ id: 'conn1', workspaceId: 'ws1' }), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      botStartEvent: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'bse1', viaGift: true, clickEventId: null }),
+        create: vi.fn(), update: vi.fn(), updateMany: vi.fn(),
+      },
+      clickEvent: { findFirst: vi.fn().mockResolvedValue({ id: 'click1' }) },
+    };
+    const runtime = new ClientBotRuntimeService(prisma as never, { decrypt: (v: string) => v } as never,
+      { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never, {} as never, {} as never, {} as never);
+    await runtime.startBot('conn1', 'token');
+    const c = { from: { id: 42 }, chat: { id: 42 }, match: 'click_click1', reply: vi.fn() };
+    await handlers.get('command:start')!(c);
+    expect(prisma.botStartEvent.update).toHaveBeenCalledWith({
+      where: { id: 'bse1' },
+      data: expect.objectContaining({ status: 'ACTIVE', optedOutAt: null, viaGift: false, clickEventId: 'click1' }),
     });
   });
 });

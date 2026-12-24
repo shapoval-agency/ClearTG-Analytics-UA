@@ -23,6 +23,7 @@ import { RetentionModule } from './retention/retention.module';
 import { LeadMagnetModule } from './lead-magnet/lead-magnet.module';
 import { AgencyModule } from './agency/agency.module';
 import { ClientBotModule } from './client-bot/client-bot.module';
+import { MailingModule } from './mailing/mailing.module';
 import { PublicApiModule } from './public-api/public-api.module';
 import { HealthController } from './health.controller';
 
@@ -60,6 +61,7 @@ import { HealthController } from './health.controller';
     LeadMagnetModule,
     AgencyModule,
     ClientBotModule,
+    MailingModule,
     PublicApiModule,
   ],
   controllers: [HealthController],
