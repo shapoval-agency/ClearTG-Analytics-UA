@@ -334,7 +334,7 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
       </div>
 
       <dialog ref={dialogRef} onClose={() => setConfirming(false)} aria-labelledby="mailing-confirm-title"
-        className="m-auto w-[min(92vw,28rem)] rounded-[18px] border border-[#dbe4f0] p-0 shadow-[0_20px_60px_rgba(16,32,68,0.25)] backdrop:bg-[#102044]/40">
+        className="fixed inset-0 m-auto h-fit max-h-[90vh] w-[min(92vw,28rem)] overflow-y-auto rounded-[18px] border border-[#dbe4f0] p-0 shadow-[0_20px_60px_rgba(16,32,68,0.25)] backdrop:bg-[#102044]/40">
         <div className="space-y-3 p-5">
           <h3 id="mailing-confirm-title" className="text-base font-bold text-[#102044]">
             {when === 'later' ? 'Запланувати розсилку?' : 'Надіслати розсилку?'}
