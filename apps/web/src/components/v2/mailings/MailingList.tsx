@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cancelMailingV2Action } from '@/app/v2/actions';
 import { Badge } from '@/components/v2/ui';
-import { MAILING_STATUS, mailingProgress, type MailingItem } from './mailing-form';
+import { MAILING_STATUS, formatBytes, mailingProgress, type MailingItem } from './mailing-form';
 
 const kyiv = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short' });
 
@@ -46,17 +46,31 @@ function MailingRow({ mailing: m }: { mailing: MailingItem }) {
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="break-words font-bold text-[#102044]">{m.name}</h3>
-          <p className="text-sm text-slate-500">@{m.botConnection.botUsername} · {kyiv.format(new Date(m.createdAt))}</p>
+          <p className="text-sm text-slate-500">
+            @{m.botConnection.botUsername} · {m.status === 'SCHEDULED' && m.scheduledAt
+              ? `надішлеться ${kyiv.format(new Date(m.scheduledAt))}`
+              : kyiv.format(new Date(m.scheduledAt ?? m.createdAt))}
+          </p>
         </div>
         <Badge tone={status.tone}>{status.label}</Badge>
       </header>
 
+      {m.status === 'SCHEDULED' ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p className="text-sm text-slate-600">Отримувачів порахуємо в момент відправки.</p>
+          <button type="button" onClick={stop} disabled={pending}
+            className="rounded-xl px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+            {pending ? 'Скасовуємо…' : 'Скасувати'}
+          </button>
+        </div>
+      ) : (
       <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div><dt className="text-xs text-slate-500">Отримувачів</dt><dd className="text-lg font-bold tabular-nums">{m.totalCount}</dd></div>
         <div><dt className="text-xs text-slate-500">Надіслано</dt><dd className="text-lg font-bold tabular-nums text-emerald-700">{m.sentCount}</dd></div>
         <div><dt className="text-xs text-slate-500">Не доставлено</dt><dd className="text-lg font-bold tabular-nums">{m.failedCount}</dd></div>
         <div><dt className="text-xs text-slate-500">Заблокували бота</dt><dd className="text-lg font-bold tabular-nums">{m.blockedCount}</dd></div>
       </dl>
+      )}
 
       {m.status === 'SENDING' && (
         <div className="mt-3">
@@ -81,6 +95,8 @@ function MailingRow({ mailing: m }: { mailing: MailingItem }) {
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer text-slate-500">Текст</summary>
         <p className="mt-2 whitespace-pre-wrap break-words text-slate-700">{m.content}</p>
+        {m.media && <p className="mt-2 text-xs text-slate-500">Вкладення: {m.media.fileName} · {formatBytes(m.media.sizeBytes)}</p>}
+        {m.buttonText && m.buttonUrl && <p className="mt-1 break-all text-xs text-slate-500">Кнопка «{m.buttonText}» → {m.buttonUrl}</p>}
       </details>
     </article>
   );

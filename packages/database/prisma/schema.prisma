@@ -867,6 +867,8 @@ model GiftSeriesDelivery {
 }
 
 enum BotMailingStatus {
+  /// Чекає свого часу (scheduled_at); аудиторія рахується в момент відправки.
+  SCHEDULED
   SENDING
   SENT
   CANCELLED
@@ -892,6 +894,15 @@ model BotMailing {
   audience        Json
   /// S4-10: додати в кінці рядок «Відписатися від розсилок: /stop». /stop працює і без нього.
   withUnsubscribe Boolean          @default(false) @map("with_unsubscribe")
+  /// Текст з розміткою **жирний**, __курсив__, [текст](посилання) → HTML Telegram. Старі розсилки — простий текст.
+  formatted       Boolean          @default(false)
+  /// Картинка або файл до розсилки (bot_mailing_media).
+  mediaId         String?          @map("media_id")
+  /// Кнопка-посилання під повідомленням.
+  buttonText      String?          @map("button_text")
+  buttonUrl       String?          @map("button_url")
+  /// Коли надіслати; null — одразу.
+  scheduledAt     DateTime?        @map("scheduled_at")
   status          BotMailingStatus @default(SENDING)
   totalCount      Int              @default(0) @map("total_count")
   sentCount       Int              @default(0) @map("sent_count")
@@ -904,10 +915,30 @@ model BotMailing {
 
   workspace     Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   botConnection TelegramBotConnection  @relation(fields: [botConnectionId], references: [id], onDelete: Cascade)
+  media         BotMailingMedia?       @relation(fields: [mediaId], references: [id], onDelete: SetNull)
   recipients    BotMailingRecipient[]
 
   @@index([workspaceId, createdAt])
   @@map("bot_mailings")
+}
+
+/// Картинка або файл для розсилки. Завантажується частинами до створення розсилки.
+model BotMailingMedia {
+  id              String   @id @default(cuid())
+  workspaceId     String   @map("workspace_id")
+  fileName        String   @map("file_name")
+  mimeType        String   @map("mime_type")
+  sizeBytes       Int      @map("size_bytes")
+  data            Bytes
+  /// file_id від Telegram дійсний лише для бота, що його отримав.
+  telegramFileId  String?  @map("telegram_file_id")
+  telegramFileBot String?  @map("telegram_file_bot")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  mailings BotMailing[]
+
+  @@index([workspaceId])
+  @@map("bot_mailing_media")
 }
 
 model BotMailingRecipient {

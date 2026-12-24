@@ -1,15 +1,22 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
+import { DelayedError, Job } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../common/logger.service';
-import { ClientBotNotRunningError, ClientBotRuntimeService } from '../client-bot/client-bot-runtime.service';
-import { MAILING_QUEUE } from './mailing.service';
+import { ClientBotNotRunningError, ClientBotRuntimeService, type RichMessage } from '../client-bot/client-bot-runtime.service';
+import { MAILING_QUEUE, MailingService } from './mailing.service';
 import {
   MAILING_CANCEL_CHECK_EVERY,
   MAILING_SEND_INTERVAL_MS,
-  buildMailingText,
+  buildMailingMessage,
   classifySendError,
+  mailingMediaKind,
+  type MailingMessage,
 } from './mailing-content';
+
+/** Заплановану розсилку, якій заважає інша розсилка цього бота, пробуємо знову через хвилину. */
+const BUSY_RETRY_MS = 60_000;
+
+type MediaState = { id: string; kind: 'photo' | 'document'; fileName: string; fileId?: string; data?: Buffer };
 
 const BATCH = 200;
 /** Скільки разів поспіль чекати після 429 для однієї людини, перш ніж здатися. */
@@ -32,14 +39,28 @@ export class MailingProcessor extends WorkerHost {
     private prisma: PrismaService,
     private runtime: ClientBotRuntimeService,
     private logger: LoggerService,
+    private mailings: MailingService,
   ) {
     super();
   }
 
-  async process(job: Job<{ mailingId: string }>) {
-    const mailing = await this.prisma.botMailing.findUnique({ where: { id: job.data.mailingId } });
-    if (!mailing || mailing.status !== 'SENDING') return;
-    const text = buildMailingText(mailing.content, mailing.withUnsubscribe);
+  async process(job: Job<{ mailingId: string }>, token?: string) {
+    let mailing = await this.prisma.botMailing.findUnique({ where: { id: job.data.mailingId } });
+    if (!mailing) return;
+
+    if (mailing.status === 'SCHEDULED') {
+      const due = mailing.scheduledAt?.getTime() ?? 0;
+      if (due > Date.now() + 1000) return this.later(job, token, due);
+      const started = await this.mailings.startScheduled(mailing.id);
+      if (started === 'busy') return this.later(job, token, Date.now() + BUSY_RETRY_MS);
+      if (started !== 'started') return;
+      mailing = await this.prisma.botMailing.findUnique({ where: { id: mailing.id } });
+      if (!mailing) return;
+    }
+    if (mailing.status !== 'SENDING') return;
+
+    const message = buildMailingMessage(mailing);
+    const media = await this.loadMedia(mailing.mediaId, mailing.botConnectionId);
     let sinceCheck = 0;
 
     for (;;) {
@@ -55,7 +76,7 @@ export class MailingProcessor extends WorkerHost {
           sinceCheck = 0;
           if (await this.isCancelled(mailing.id)) return;
         }
-        const stop = await this.deliver(mailing, recipient, text);
+        const stop = await this.deliver(mailing, recipient, message, media);
         if (stop) return;
         await this.wait(MAILING_SEND_INTERVAL_MS);
       }
@@ -67,6 +88,45 @@ export class MailingProcessor extends WorkerHost {
     });
   }
 
+  /** Повертає завдання в чергу на пізніше (BullMQ: moveToDelayed + DelayedError). */
+  private async later(job: Job, token: string | undefined, at: number): Promise<never> {
+    await job.moveToDelayed(at, token);
+    throw new DelayedError();
+  }
+
+  /** Медіа без байтів, якщо цей бот уже має file_id; інакше з байтами для першого надсилання. */
+  private async loadMedia(mediaId: string | null, botConnectionId: string): Promise<MediaState | null> {
+    if (!mediaId) return null;
+    const meta = await this.prisma.botMailingMedia.findUnique({
+      where: { id: mediaId },
+      select: { id: true, fileName: true, mimeType: true, sizeBytes: true, telegramFileId: true, telegramFileBot: true },
+    });
+    if (!meta) return null;
+    const state: MediaState = { id: meta.id, kind: mailingMediaKind(meta.mimeType, meta.sizeBytes), fileName: meta.fileName };
+    if (meta.telegramFileId && meta.telegramFileBot === botConnectionId) {
+      state.fileId = meta.telegramFileId;
+    } else {
+      const row = await this.prisma.botMailingMedia.findUnique({ where: { id: mediaId }, select: { data: true } });
+      state.data = row ? Buffer.from(row.data) : undefined;
+    }
+    return state;
+  }
+
+  private async send(botConnectionId: string, chatId: string, message: MailingMessage, media: MediaState | null) {
+    const rich: RichMessage = {
+      ...message,
+      ...(media ? { media: { kind: media.kind, fileName: media.fileName, fileId: media.fileId, data: media.data } } : {}),
+    };
+    const fileId = await this.runtime.sendRich(botConnectionId, chatId, rich);
+    if (media && fileId && !media.fileId) {
+      media.fileId = fileId;
+      media.data = undefined;
+      await this.prisma.botMailingMedia
+        .update({ where: { id: media.id }, data: { telegramFileId: fileId, telegramFileBot: botConnectionId } })
+        .catch(() => undefined);
+    }
+  }
+
   private async isCancelled(mailingId: string) {
     const row = await this.prisma.botMailing.findUnique({ where: { id: mailingId }, select: { status: true } });
     return row?.status !== 'SENDING';
@@ -76,11 +136,12 @@ export class MailingProcessor extends WorkerHost {
   private async deliver(
     mailing: { id: string; botConnectionId: string },
     recipient: { id: string; telegramUserId: string },
-    text: string,
+    message: MailingMessage,
+    media: MediaState | null,
   ): Promise<boolean> {
     for (let attempt = 0; attempt <= MAX_RETRIES_PER_RECIPIENT; attempt++) {
       try {
-        await this.runtime.sendText(mailing.botConnectionId, recipient.telegramUserId, text);
+        await this.send(mailing.botConnectionId, recipient.telegramUserId, message, media);
         await this.mark(mailing.id, recipient.id, 'SENT', null, 'sentCount');
         return false;
       } catch (err) {

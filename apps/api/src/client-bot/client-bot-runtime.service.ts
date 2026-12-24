@@ -23,6 +23,15 @@ import { BotStartEventStatus } from '@cleartg/database';
  * від TelegramService (той адмінить канали). Дані з різних клієнтських ботів
  * ізольовані одне від одного через botConnectionId.
  */
+export interface RichMessage {
+  text: string;
+  parseMode?: 'HTML';
+  button?: { text: string; url: string };
+  /** false — текст задовгий для підпису: спершу медіа, потім текст окремо. */
+  fitsCaption: boolean;
+  media?: { kind: 'photo' | 'document'; fileName: string; fileId?: string; data?: Buffer };
+}
+
 export class ClientBotNotRunningError extends Error {
   constructor(connectionId: string) {
     super(`Клієнтський бот ${connectionId} не запущений`);
@@ -366,6 +375,36 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
     const bot = this.bots.get(connectionId);
     if (!bot) throw new ClientBotNotRunningError(connectionId);
     await bot.api.sendMessage(chatId, text);
+  }
+
+  /**
+   * Розсилка з розміткою, кнопкою і картинкою/файлом. Повертає file_id, який
+   * Telegram видав цьому боту для медіа, — наступним людям шлемо вже за ним.
+   */
+  async sendRich(connectionId: string, chatId: string, m: RichMessage): Promise<string | null> {
+    const bot = this.bots.get(connectionId);
+    if (!bot) throw new ClientBotNotRunningError(connectionId);
+    const extra = {
+      ...(m.parseMode ? { parse_mode: m.parseMode } : {}),
+      ...(m.button ? { reply_markup: { inline_keyboard: [[{ text: m.button.text, url: m.button.url }]] } } : {}),
+    };
+    if (!m.media) {
+      await bot.api.sendMessage(chatId, m.text, extra);
+      return null;
+    }
+    const input = m.media.fileId ?? new InputFile(m.media.data!, m.media.fileName);
+    const withCaption = m.fitsCaption;
+    const mediaExtra = withCaption ? { caption: m.text, ...extra } : {};
+    let fileId: string | null;
+    if (m.media.kind === 'photo') {
+      const message = await bot.api.sendPhoto(chatId, input, mediaExtra);
+      fileId = message.photo?.[message.photo.length - 1]?.file_id ?? null;
+    } else {
+      const message = await bot.api.sendDocument(chatId, input, mediaExtra);
+      fileId = message.document?.file_id ?? null;
+    }
+    if (!withCaption) await bot.api.sendMessage(chatId, m.text, extra);
+    return fileId;
   }
 
   private async workspaceOf(connectionId: string): Promise<string | null> {
