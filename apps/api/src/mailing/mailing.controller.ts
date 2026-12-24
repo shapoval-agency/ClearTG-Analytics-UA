@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
-import { IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBase64, IsBoolean, IsInt, IsISO8601, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { RequiresWorkspace } from '../common/decorators/auth.decorator';
 import { CurrentUser, WorkspaceId, type AuthUser } from '../common/decorators/user.decorator';
 import { MailingService } from './mailing.service';
-import { MAILING_MAX_TEXT } from './mailing-content';
+import { MailingMediaService } from './mailing-media.service';
+import { MAILING_BUTTON_TEXT_MAX, MAILING_MAX_TEXT, MAILING_MEDIA_MAX_BYTES } from './mailing-content';
 
 class MailingAudienceDto {
   @IsString() @MinLength(8) @MaxLength(40)
@@ -14,22 +15,70 @@ class MailingAudienceDto {
   audience!: Record<string, unknown>;
 }
 
-class CreateMailingDto extends MailingAudienceDto {
-  @IsOptional() @IsString() @MaxLength(120)
-  name?: string;
+class MailingContentDto {
+  @IsString() @MinLength(8) @MaxLength(40)
+  botConnectionId!: string;
 
   @IsString() @MinLength(1) @MaxLength(MAILING_MAX_TEXT + 200)
   content!: string;
 
   @IsOptional() @IsBoolean()
   withUnsubscribe?: boolean;
+
+  @IsOptional() @IsString() @MaxLength(40)
+  mediaId?: string | null;
+
+  @IsOptional() @IsString() @MaxLength(MAILING_BUTTON_TEXT_MAX + 10)
+  buttonText?: string | null;
+
+  @IsOptional() @IsString() @MaxLength(2000)
+  buttonUrl?: string | null;
+}
+
+class CreateMailingDto extends MailingContentDto {
+  @IsOptional() @IsString() @MaxLength(120)
+  name?: string;
+
+  /** { kind: 'all' | 'link' | 'campaign' | 'gift', id? } — перевіряє parseAudience. */
+  @IsObject()
+  audience!: Record<string, unknown>;
+
+  @IsOptional() @IsISO8601()
+  scheduledAt?: string | null;
+}
+
+class StartMediaDto {
+  @IsString() @MinLength(1) @MaxLength(255)
+  fileName!: string;
+
+  @IsString() @MaxLength(127)
+  mimeType!: string;
+
+  @IsInt() @Min(1) @Max(MAILING_MEDIA_MAX_BYTES)
+  sizeBytes!: number;
+}
+
+class MediaChunkDto {
+  @IsUUID()
+  uploadId!: string;
+
+  @IsInt() @Min(0) @Max(1000)
+  index!: number;
+
+  @IsBase64() @MaxLength(800_000)
+  data!: string;
+}
+
+class FinishMediaDto {
+  @IsUUID()
+  uploadId!: string;
 }
 
 /** S4-07…S4-10: розсилки через бота клієнта. */
 @Controller('api/mailings')
 @RequiresWorkspace()
 export class MailingController {
-  constructor(private mailings: MailingService) {}
+  constructor(private mailings: MailingService, private media: MailingMediaService) {}
 
   @Get()
   list(@WorkspaceId() workspaceId: string) {
@@ -49,6 +98,27 @@ export class MailingController {
   @Post()
   create(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateMailingDto) {
     return this.mailings.create(workspaceId, user?.id, dto);
+  }
+
+  /** Те саме повідомлення — лише собі в Telegram. */
+  @Post('test')
+  test(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: MailingContentDto) {
+    return this.mailings.sendTest(workspaceId, user?.id, dto);
+  }
+
+  @Post('media/start')
+  startMedia(@WorkspaceId() workspaceId: string, @Body() dto: StartMediaDto) {
+    return this.media.start(workspaceId, dto);
+  }
+
+  @Post('media/chunk')
+  mediaChunk(@WorkspaceId() workspaceId: string, @Body() dto: MediaChunkDto) {
+    return this.media.chunk(workspaceId, dto.uploadId, dto.index, dto.data);
+  }
+
+  @Post('media/finish')
+  finishMedia(@WorkspaceId() workspaceId: string, @Body() dto: FinishMediaDto) {
+    return this.media.finish(workspaceId, dto.uploadId);
   }
 
   @Post(':id/cancel')

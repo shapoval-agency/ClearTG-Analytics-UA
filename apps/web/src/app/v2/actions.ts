@@ -796,11 +796,47 @@ export async function previewMailingV2Action(botConnectionId: string, audience: 
   return { error: res.error, preview: res.data };
 }
 
-export async function createMailingV2Action(input: { botConnectionId: string; content: string; audience: MailingAudienceInput; withUnsubscribe: boolean }) {
+export interface MailingContentInput {
+  botConnectionId: string;
+  content: string;
+  withUnsubscribe: boolean;
+  mediaId?: string | null;
+  buttonText?: string | null;
+  buttonUrl?: string | null;
+}
+
+export async function createMailingV2Action(input: MailingContentInput & { audience: MailingAudienceInput; scheduledAt?: string | null }) {
   const res = await giftRequest<{ id: string }>('/api/mailings', { method: 'POST', json: input, revalidate: false },
-    'Не вдалося запустити розсилку');
+    input.scheduledAt ? 'Не вдалося запланувати розсилку' : 'Не вдалося запустити розсилку');
   if (!res.error) revalidatePath('/v2/links/mailings');
   return { error: res.error };
+}
+
+/** Те саме повідомлення — лише собі в Telegram. */
+export async function testMailingV2Action(input: MailingContentInput) {
+  const res = await giftRequest('/api/mailings/test', { method: 'POST', json: input, revalidate: false },
+    'Не вдалося надіслати тест');
+  return { error: res.error };
+}
+
+export interface MailingMediaInfo { id: string; fileName: string; mimeType: string; sizeBytes: number; kind: 'photo' | 'document' }
+
+export async function startMailingMediaV2Action(meta: { fileName: string; mimeType: string; sizeBytes: number }) {
+  const res = await giftRequest<{ uploadId: string; chunkSize: number; chunks: number }>('/api/mailings/media/start',
+    { method: 'POST', json: meta, revalidate: false }, 'Не вдалося почати завантаження файла');
+  return { error: res.error, upload: res.data };
+}
+
+export async function mailingMediaChunkV2Action(uploadId: string, index: number, data: string) {
+  const res = await giftRequest('/api/mailings/media/chunk', { method: 'POST', json: { uploadId, index, data }, revalidate: false },
+    'Не вдалося завантажити частину файла');
+  return { error: res.error };
+}
+
+export async function finishMailingMediaV2Action(uploadId: string) {
+  const res = await giftRequest<MailingMediaInfo>('/api/mailings/media/finish', { method: 'POST', json: { uploadId }, revalidate: false },
+    'Не вдалося зберегти файл');
+  return { error: res.error, media: res.data };
 }
 
 export async function cancelMailingV2Action(id: string) {
