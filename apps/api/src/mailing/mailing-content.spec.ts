@@ -25,8 +25,9 @@ describe('parseAudience', () => {
 });
 
 describe('текст розсилки', () => {
-  it('завжди додає рядок відписки', () => {
-    expect(buildMailingText('  Привіт!  ')).toBe(`Привіт!\n\n${MAILING_FOOTER}`);
+  it('рядок відписки — лише якщо клієнт його обрав', () => {
+    expect(buildMailingText('  Привіт!  ')).toBe('Привіт!');
+    expect(buildMailingText('  Привіт!  ', true)).toBe(`Привіт!\n\n${MAILING_FOOTER}`);
   });
 
   it('перевіряє довжину', () => {

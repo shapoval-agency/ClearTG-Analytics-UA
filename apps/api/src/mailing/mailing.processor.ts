@@ -39,7 +39,7 @@ export class MailingProcessor extends WorkerHost {
   async process(job: Job<{ mailingId: string }>) {
     const mailing = await this.prisma.botMailing.findUnique({ where: { id: job.data.mailingId } });
     if (!mailing || mailing.status !== 'SENDING') return;
-    const text = buildMailingText(mailing.content);
+    const text = buildMailingText(mailing.content, mailing.withUnsubscribe);
     let sinceCheck = 0;
 
     for (;;) {

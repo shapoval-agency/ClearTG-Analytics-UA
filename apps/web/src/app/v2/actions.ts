@@ -765,7 +765,7 @@ export async function previewMailingV2Action(botConnectionId: string, audience: 
   return { error: res.error, preview: res.data };
 }
 
-export async function createMailingV2Action(input: { botConnectionId: string; content: string; audience: MailingAudienceInput }) {
+export async function createMailingV2Action(input: { botConnectionId: string; content: string; audience: MailingAudienceInput; withUnsubscribe: boolean }) {
   const res = await giftRequest<{ id: string }>('/api/mailings', { method: 'POST', json: input, revalidate: false },
     'Не вдалося запустити розсилку');
   if (!res.error) revalidatePath('/v2/links/mailings');

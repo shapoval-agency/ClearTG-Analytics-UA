@@ -16,6 +16,7 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
   const [kind, setKind] = useState<AudienceKind>('all');
   const [targetId, setTargetId] = useState('');
   const [content, setContent] = useState('');
+  const [withUnsubscribe, setWithUnsubscribe] = useState(false);
   const [preview, setPreview] = useState<MailingPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +58,7 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
     setError(null);
     if (!confirming) return setConfirming(true);
     startTransition(async () => {
-      const res = await createMailingV2Action({ botConnectionId: botId, content, audience: audience! });
+      const res = await createMailingV2Action({ botConnectionId: botId, content, audience: audience!, withUnsubscribe });
       setConfirming(false);
       if (res.error) return setError(res.error);
       setContent('');
@@ -130,11 +131,18 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
         <textarea id="mailing-text" rows={6} className={field} value={content} maxLength={MAILING_MAX_TEXT}
           onChange={(e) => { setContent(e.target.value); setConfirming(false); }}
           placeholder="Новий урок уже в каналі: https://t.me/…" />
-        <p className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-slate-500">
-          <span>Наприкінці бот сам додасть «Відписатися від розсилок: /stop».</span>
-          <span className="tabular-nums">{content.trim().length} / {MAILING_MAX_TEXT}</span>
-        </p>
+        <p className="mt-1 text-right text-xs tabular-nums text-slate-500">{content.trim().length} / {MAILING_MAX_TEXT}</p>
       </div>
+
+      <label className="flex items-start gap-2 text-sm text-slate-700">
+        <input type="checkbox" className="mt-0.5" checked={withUnsubscribe} onChange={(e) => setWithUnsubscribe(e.target.checked)} />
+        <span>
+          Додати рядок «Відписатися від розсилок: /stop»
+          <span className="block text-xs text-slate-500">
+            Команда /stop працює й без нього. Явний спосіб відписатися зменшує скарги на спам, через які Telegram може обмежити бота.
+          </span>
+        </span>
+      </label>
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p className="text-sm text-emerald-700">{notice}</p>}

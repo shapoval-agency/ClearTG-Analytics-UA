@@ -14,6 +14,8 @@ export interface CreateMailingInput {
   name?: string;
   content: string;
   audience: unknown;
+  /** Додати рядок «Відписатися від розсилок: /stop». */
+  withUnsubscribe?: boolean;
 }
 
 /**
@@ -154,6 +156,7 @@ export class MailingService implements OnModuleInit {
         name: input.name?.trim() || content.split('\n')[0].slice(0, 60),
         content,
         audience: audience as unknown as Prisma.InputJsonValue,
+        withUnsubscribe: input.withUnsubscribe === true,
         totalCount: recipients.length,
         createdBy: userId ?? null,
       },

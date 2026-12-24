@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
-import { IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { RequiresWorkspace } from '../common/decorators/auth.decorator';
 import { CurrentUser, WorkspaceId, type AuthUser } from '../common/decorators/user.decorator';
 import { MailingService } from './mailing.service';
@@ -20,6 +20,9 @@ class CreateMailingDto extends MailingAudienceDto {
 
   @IsString() @MinLength(1) @MaxLength(MAILING_MAX_TEXT + 200)
   content!: string;
+
+  @IsOptional() @IsBoolean()
+  withUnsubscribe?: boolean;
 }
 
 /** S4-07…S4-10: розсилки через бота клієнта. */

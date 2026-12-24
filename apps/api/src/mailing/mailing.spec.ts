@@ -6,9 +6,9 @@ import { MAILING_FOOTER } from './mailing-content';
 
 type Recipient = { id: string; telegramUserId: string; status: string };
 
-function processorSetup(opts: { recipients: string[]; send?: (chatId: string) => Promise<void>; status?: string }) {
+function processorSetup(opts: { recipients: string[]; send?: (chatId: string) => Promise<void>; status?: string; withUnsubscribe?: boolean }) {
   const recipients: Recipient[] = opts.recipients.map((u, i) => ({ id: `r${i}`, telegramUserId: u, status: 'PENDING' }));
-  const mailing = { id: 'm1', botConnectionId: 'b1', content: 'Новий урок', status: opts.status ?? 'SENDING' };
+  const mailing = { id: 'm1', botConnectionId: 'b1', content: 'Новий урок', withUnsubscribe: opts.withUnsubscribe ?? false, status: opts.status ?? 'SENDING' };
   const counters = { sentCount: 0, failedCount: 0, blockedCount: 0 };
   const prisma = {
     botMailing: {
@@ -45,11 +45,17 @@ function processorSetup(opts: { recipients: string[]; send?: (chatId: string) =>
 }
 
 describe('MailingProcessor', () => {
-  it('надсилає всім через бота клієнта з рядком відписки і паузою між повідомленнями', async () => {
+  it('рядок відписки додається, лише якщо його обрали', async () => {
+    const t = processorSetup({ recipients: ['1'], withUnsubscribe: true });
+    await t.run();
+    expect(t.runtime.sendText).toHaveBeenCalledWith('b1', '1', `Новий урок\n\n${MAILING_FOOTER}`);
+  });
+
+  it('надсилає всім через бота клієнта з паузою між повідомленнями', async () => {
     const t = processorSetup({ recipients: ['1', '2', '3'] });
     await t.run();
     expect(t.runtime.sendText).toHaveBeenCalledTimes(3);
-    expect(t.runtime.sendText).toHaveBeenCalledWith('b1', '1', `Новий урок\n\n${MAILING_FOOTER}`);
+    expect(t.runtime.sendText).toHaveBeenCalledWith('b1', '1', 'Новий урок');
     expect(t.counters.sentCount).toBe(3);
     expect(t.waits).toEqual([70, 70, 70]);
     expect(t.mailing.status).toBe('SENT');

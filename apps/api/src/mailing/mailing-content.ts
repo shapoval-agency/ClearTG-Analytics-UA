@@ -15,7 +15,7 @@ export const MAILING_SEND_INTERVAL_MS = 70;
 /** Як часто процес перевіряє, чи розсилку не скасували. */
 export const MAILING_CANCEL_CHECK_EVERY = 20;
 
-/** S4-10: рядок відписки в кожному повідомленні. */
+/** S4-10: рядок відписки — клієнт додає його за бажанням; /stop працює завжди. */
 export const MAILING_FOOTER = 'Відписатися від розсилок: /stop';
 
 export type MailingAudience =
@@ -35,8 +35,9 @@ export function parseAudience(input: unknown): MailingAudience | null {
   return null;
 }
 
-export function buildMailingText(content: string): string {
-  return `${content.trim()}\n\n${MAILING_FOOTER}`;
+export function buildMailingText(content: string, withUnsubscribe = false): string {
+  const text = content.trim();
+  return withUnsubscribe ? `${text}\n\n${MAILING_FOOTER}` : text;
 }
 
 export function validateMailingText(content: string): string | null {

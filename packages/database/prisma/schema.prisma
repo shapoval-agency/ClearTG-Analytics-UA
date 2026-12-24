@@ -827,6 +827,8 @@ model BotMailing {
   content         String
   /// Аудиторія: { kind: 'all' | 'link' | 'campaign' | 'gift', id? }.
   audience        Json
+  /// S4-10: додати в кінці рядок «Відписатися від розсилок: /stop». /stop працює і без нього.
+  withUnsubscribe Boolean          @default(false) @map("with_unsubscribe")
   status          BotMailingStatus @default(SENDING)
   totalCount      Int              @default(0) @map("total_count")
   sentCount       Int              @default(0) @map("sent_count")
