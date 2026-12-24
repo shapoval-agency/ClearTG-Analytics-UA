@@ -40,6 +40,7 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
   const [pending, startTransition] = useTransition();
   const textRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const choices = audienceChoices(kind, botId, options);
   const audience: MailingAudienceInput | null = kind === 'all' ? { kind } : targetId ? { kind, id: targetId } : null;
@@ -62,6 +63,14 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
     // audienceKey охоплює botId, kind і targetId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audienceKey]);
+
+  // Підтвердження — окреме вікно посеред екрана: його не пропустиш, Esc закриває.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (confirming && !dialog.open) dialog.showModal();
+    if (!confirming && dialog.open) dialog.close();
+  }, [confirming]);
 
   function changeKind(next: AudienceKind) {
     setKind(next);
@@ -138,7 +147,10 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
       return setError('Немає кому надсилати: ніхто з цієї аудиторії не запускав бота або всі відписались');
     }
     setError(null);
-    if (!confirming) return setConfirming(true);
+    setConfirming(true);
+  }
+
+  function confirmSend() {
     const scheduledAt = when === 'later' ? new Date(scheduleAt).toISOString() : null;
     startTransition(async () => {
       const res = await createMailingV2Action({ ...payload(), audience: audience!, scheduledAt });
@@ -309,31 +321,54 @@ export function MailingComposer({ options }: { options: MailingOptions }) {
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p className="text-sm text-emerald-700">{notice}</p>}
 
-      {confirming && (
-        <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-          {when === 'later'
-            ? `Запланувати розсилку від @${botName} на ${scheduleAt ? kyiv.format(new Date(scheduleAt)) : ''}? До цього часу її можна скасувати.`
-            : `Надіслати ${preview?.available ?? 0} людям від @${botName}? Повідомлення не можна відкликати — розсилку можна лише зупинити, уже надіслане лишиться.`}
-        </p>
-      )}
 
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending || uploading !== null}
           className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50">
-          {pending ? 'Зачекайте…' : confirming ? (when === 'later' ? 'Так, запланувати' : 'Так, надіслати') : when === 'later' ? 'Запланувати' : 'Надіслати'}
+          {pending ? 'Зачекайте…' : when === 'later' ? 'Запланувати' : 'Надіслати'}
         </button>
-        {confirming ? (
-          <button type="button" onClick={() => setConfirming(false)} disabled={pending}
-            className="rounded-xl px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">
-            Скасувати
-          </button>
-        ) : (
-          <button type="button" onClick={sendTest} disabled={pending || uploading !== null}
-            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-[#102044] hover:bg-slate-50 disabled:opacity-50">
-            Надіслати тест собі
-          </button>
-        )}
+        <button type="button" onClick={sendTest} disabled={pending || uploading !== null}
+          className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-[#102044] hover:bg-slate-50 disabled:opacity-50">
+          Надіслати тест собі
+        </button>
       </div>
+
+      <dialog ref={dialogRef} onClose={() => setConfirming(false)} aria-labelledby="mailing-confirm-title"
+        className="m-auto w-[min(92vw,28rem)] rounded-[18px] border border-[#dbe4f0] p-0 shadow-[0_20px_60px_rgba(16,32,68,0.25)] backdrop:bg-[#102044]/40">
+        <div className="space-y-3 p-5">
+          <h3 id="mailing-confirm-title" className="text-base font-bold text-[#102044]">
+            {when === 'later' ? 'Запланувати розсилку?' : 'Надіслати розсилку?'}
+          </h3>
+          <dl className="space-y-1 text-sm text-slate-700">
+            <div><dt className="inline text-slate-500">Від бота: </dt><dd className="inline">@{botName}</dd></div>
+            <div><dt className="inline text-slate-500">Кому: </dt><dd className="inline">
+              {AUDIENCE_LABELS[kind]}{kind !== 'all' ? ` — ${choices.find((c) => c.id === targetId)?.label ?? ''}` : ''}
+            </dd></div>
+            {when === 'later' ? (
+              <div><dt className="inline text-slate-500">Коли: </dt><dd className="inline">{scheduleAt ? kyiv.format(new Date(scheduleAt)) : ''}</dd></div>
+            ) : (
+              <div><dt className="inline text-slate-500">Отримувачів: </dt><dd className="inline font-bold tabular-nums">{preview?.available ?? 0}</dd></div>
+            )}
+            {media && <div><dt className="inline text-slate-500">Вкладення: </dt><dd className="inline break-all">{media.fileName}</dd></div>}
+            {buttonText.trim() && <div><dt className="inline text-slate-500">Кнопка: </dt><dd className="inline">«{buttonText.trim()}»</dd></div>}
+          </dl>
+          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+            {when === 'later'
+              ? 'До цього часу розсилку можна скасувати у списку нижче. Отримувачів порахуємо в момент відправки.'
+              : 'Повідомлення не можна відкликати — розсилку можна лише зупинити, уже надіслане лишиться.'}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setConfirming(false)} disabled={pending}
+              className="rounded-xl px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">
+              Скасувати
+            </button>
+            <button type="button" onClick={confirmSend} disabled={pending} autoFocus
+              className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50">
+              {pending ? 'Зачекайте…' : when === 'later' ? 'Так, запланувати' : 'Так, надіслати'}
+            </button>
+          </div>
+        </div>
+      </dialog>
     </form>
   );
 }

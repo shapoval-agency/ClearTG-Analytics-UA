@@ -9,6 +9,7 @@ import {
   validateMailingText,
   buildMailingMessage,
   mailingMediaKind,
+  mailingName,
   renderMailingHtml,
   validateMailingButton,
   validateMailingMediaMeta,
@@ -106,5 +107,13 @@ describe('багатші розсилки', () => {
     expect(short).toMatchObject({ text: `<b>Hi</b>\n\n${MAILING_FOOTER}`, parseMode: 'HTML', button: { text: 'Go', url: 'https://a.b' }, fitsCaption: true });
     expect(buildMailingMessage({ content: 'x'.repeat(1100), withUnsubscribe: false, formatted: true }).fitsCaption).toBe(false);
     expect(buildMailingMessage({ content: '**x**', withUnsubscribe: false, formatted: false })).toEqual({ text: '**x**', fitsCaption: true });
+  });
+});
+
+describe('mailingName', () => {
+  it('перший рядок без позначок розмітки', () => {
+    expect(mailingName('**Тест розкладу** — [кабінет](https://a.b)\nдругий рядок')).toBe('Тест розкладу — кабінет');
+    expect(mailingName('x'.repeat(80))).toHaveLength(60);
+    expect(mailingName('****')).toBe('Розсилка');
   });
 });

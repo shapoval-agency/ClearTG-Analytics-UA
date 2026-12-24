@@ -175,3 +175,9 @@ export function buildMailingMessage(m: {
     fitsCaption: visible.length <= MAILING_CAPTION_MAX,
   };
 }
+
+/** Назва розсилки за замовчуванням — перший рядок тексту без позначок розмітки. */
+export function mailingName(content: string): string {
+  const first = visibleMailingText(content.trim()).split('\n')[0].trim();
+  return first.slice(0, 60) || 'Розсилка';
+}

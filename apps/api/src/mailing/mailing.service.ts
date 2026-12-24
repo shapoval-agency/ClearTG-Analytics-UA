@@ -10,6 +10,7 @@ import {
   classifySendError,
   estimateMailingSeconds,
   mailingMediaKind,
+  mailingName,
   parseAudience,
   validateMailingButton,
   validateMailingSchedule,
@@ -180,7 +181,7 @@ export class MailingService implements OnModuleInit {
         data: {
           workspaceId,
           botConnectionId: bot.id,
-          name: input.name?.trim() || checked.content.split('\n')[0].slice(0, 60),
+          name: input.name?.trim() || mailingName(checked.content),
           ...checked,
           formatted: true,
           audience: audience as unknown as Prisma.InputJsonValue,
@@ -214,7 +215,7 @@ export class MailingService implements OnModuleInit {
       data: {
         workspaceId,
         botConnectionId: bot.id,
-        name: input.name?.trim() || checked.content.split('\n')[0].slice(0, 60),
+        name: input.name?.trim() || mailingName(checked.content),
         ...checked,
         formatted: true,
         audience: audience as unknown as Prisma.InputJsonValue,
