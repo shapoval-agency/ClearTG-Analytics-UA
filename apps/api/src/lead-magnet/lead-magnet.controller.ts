@@ -42,6 +42,11 @@ class CreateLeadMagnetDto {
   @IsOptional()
   @IsBoolean()
   withFile?: boolean;
+  /** S4-02: бот клієнта, що видає подарунок; null або "" — спільний бот. Не вказано — бот клієнта, якщо підключений. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  botConnectionId?: string | null;
 }
 
 class UpdateLeadMagnetDto {
@@ -66,6 +71,9 @@ class UpdateLeadMagnetDto {
 
   @IsOptional() @IsBoolean()
   isActive?: boolean;
+  /** S4-02: null або "" — спільний бот. */
+  @IsOptional() @IsString() @MaxLength(40)
+  botConnectionId?: string | null;
 }
 
 class StartFileUploadDto {

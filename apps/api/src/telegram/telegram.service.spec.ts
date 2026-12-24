@@ -223,3 +223,36 @@ describe('TelegramService.refreshStaleBotRights', () => {
     });
   });
 });
+
+describe('S4-02: спільний бот нейтральний для підписників', () => {
+  type Neutral = { replyToGiftRecipient(ctx: unknown, userId: string): Promise<boolean> };
+  function build(opts: { linked: boolean; recipient: boolean }) {
+    const leadMagnet = { isGiftRecipient: vi.fn().mockResolvedValue(opts.recipient) };
+    const botAdmin = { getLinkedUser: vi.fn().mockResolvedValue(opts.linked ? { id: 'u1' } : null) };
+    const service = new TelegramService(
+      {} as never, { warn: vi.fn(), error: vi.fn(), log: vi.fn() } as never, { get: vi.fn() } as never,
+      {} as never, {} as never, {} as never, leadMagnet as never, {} as never, botAdmin as never,
+    ) as unknown as Neutral;
+    const ctx = { reply: vi.fn().mockResolvedValue(undefined) };
+    return { service, ctx };
+  }
+
+  it('підписник із подарунка бачить лише підказку про кнопку', async () => {
+    const { service, ctx } = build({ linked: false, recipient: true });
+    expect(await service.replyToGiftRecipient(ctx, '42')).toBe(true);
+    const text = ctx.reply.mock.calls[0][0] as string;
+    expect(text).toContain('натисніть кнопку під дописом');
+    expect(text).not.toMatch(/кабінет|\/report/);
+  });
+
+  it('прив’язаний адміністратор отримує звичайне меню', async () => {
+    const { service, ctx } = build({ linked: true, recipient: true });
+    expect(await service.replyToGiftRecipient(ctx, '42')).toBe(false);
+    expect(ctx.reply).not.toHaveBeenCalled();
+  });
+
+  it('новий адміністратор без подарунків бачить інструкцію прив’язки, як раніше', async () => {
+    const { service, ctx } = build({ linked: false, recipient: false });
+    expect(await service.replyToGiftRecipient(ctx, '42')).toBe(false);
+  });
+});

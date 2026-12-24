@@ -1,10 +1,12 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Bot, Context, GrammyError } from 'grammy';
+import { Bot, Context, GrammyError, InputFile } from 'grammy';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../crypto/crypto.service';
 import { LoggerService } from '../common/logger.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { BotAdminService } from '../telegram/bot-admin.service';
+import { LeadMagnetService, type BotReply } from '../lead-magnet/lead-magnet.service';
+import { parseClaimCallback } from '../lead-magnet/lead-magnet-content';
 import {
   parseClickStartPayload,
   didUserBlockBot,
@@ -33,6 +35,7 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
     private logger: LoggerService,
     private telegram: TelegramService,
     private botAdmin: BotAdminService,
+    private leadMagnet: LeadMagnetService,
   ) {}
 
   async onModuleInit() {
@@ -105,6 +108,28 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
       await this.handleStart(connectionId, ctx);
     });
 
+    // S4-02: кнопка «Отримати» під описом подарунка — як у спільному боті.
+    bot.callbackQuery(/^lm_claim:/, async (ctx) => {
+      await ctx.answerCallbackQuery().catch(() => undefined);
+      const slug = parseClaimCallback(ctx.callbackQuery.data);
+      const userId = String(ctx.from?.id ?? '');
+      const workspaceId = await this.workspaceOf(connectionId);
+      if (!slug || !userId || !workspaceId) return;
+      const result = await this.leadMagnet.handleClaim(userId, slug, { workspaceId });
+      await this.replyGift(connectionId, bot, ctx, result);
+    });
+
+    bot.command('stop', async (ctx) => {
+      const userId = String(ctx.from?.id ?? '');
+      const workspaceId = await this.workspaceOf(connectionId);
+      await ctx.reply('Ви відписалися від повідомлень цього бота.');
+      if (!userId || !workspaceId) return;
+      await this.prisma.subscriberProfile.updateMany({
+        where: { telegramUserId: userId, workspaceId },
+        data: { botOptedOut: true },
+      });
+    });
+
     bot.on('my_chat_member', async (ctx) => {
       await this.handleMyChatMember(connectionId, ctx);
     });
@@ -113,7 +138,7 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
 
     bot
       .start({
-        allowed_updates: ['message', 'my_chat_member'],
+        allowed_updates: ['message', 'my_chat_member', 'callback_query'],
         onStart: () => {
           this.logger.log(`Клієнтський бот ${connectionId} запущено`, 'ClientBot');
           // Відновлення після тимчасової помилки — знімаємо позначку «відключено».
@@ -251,6 +276,17 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
     if (!connection) return;
 
     const payload = String(ctx.match ?? '');
+
+    // S4-02: /start lm_<slug> — подарунок цього кабінету.
+    if (payload.startsWith('lm_')) {
+      const bot = this.bots.get(connectionId);
+      const result = await this.leadMagnet.handleStart(telegramUserId, payload.slice(3), {
+        workspaceId: connection.workspaceId,
+      });
+      if (bot) await this.replyGift(connectionId, bot, ctx, result);
+      return;
+    }
+
     const clickId = parseClickStartPayload(payload);
 
     let validClickEventId: string | null = null;
@@ -288,6 +324,34 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
     }
 
     await ctx.reply('Дякуємо! Заявку прийнято, з вами зв\'яжуться найближчим часом.');
+  }
+
+  private async workspaceOf(connectionId: string): Promise<string | null> {
+    const connection = await this.prisma.telegramBotConnection.findUnique({
+      where: { id: connectionId },
+      select: { workspaceId: true },
+    });
+    return connection?.workspaceId ?? null;
+  }
+
+  /** Текст подарунка, а за ним файл — через цього ж бота (file_id у кожного бота свої). */
+  private async replyGift(connectionId: string, bot: Bot, ctx: Context, result: BotReply) {
+    await ctx.reply(result.text, result.keyboard ? { reply_markup: { inline_keyboard: result.keyboard } } : undefined);
+    if (!result.fileGiftId || !ctx.chat) return;
+    const chatId = ctx.chat.id;
+    try {
+      await this.leadMagnet.sendGiftFile(chatId, result.fileGiftId, {
+        botKey: connectionId,
+        send: async (to, file) => {
+          const input = 'fileId' in file ? file.fileId : new InputFile(file.data, file.fileName);
+          const message = await bot.api.sendDocument(to, input);
+          return message.document?.file_id ?? null;
+        },
+      });
+    } catch (err) {
+      this.logger.error(`Клієнтський бот ${connectionId}: файл подарунка не надіслано: ${String(err)}`, undefined, 'ClientBot');
+      await ctx.reply('Не вдалося надіслати файл. Натисніть «Отримати» ще раз трохи пізніше.').catch(() => undefined);
+    }
   }
 
   private async handleMyChatMember(connectionId: string, ctx: Context) {

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { api, AuthError } from '@/lib/api';
+import { api, AuthError, type ClientBotConnection } from '@/lib/api';
 import { PageHeader, ErrorState, DisconnectedState, EmptyState } from '@/components/v2/ui';
 import { LinksTabs } from '@/components/v2/links/LinksTabs';
 import { GiftCard, type GiftItem } from '@/components/v2/gifts/GiftCard';
@@ -15,13 +15,16 @@ export const dynamic = 'force-dynamic';
 export default async function V2GiftsPage() {
   let gifts: GiftItem[] = [];
   let channels: Array<GiftChannel & { isActive?: boolean }> = [];
+  let bots: ClientBotConnection[] = [];
   let failed = false;
   let sessionExpired = false;
 
   try {
-    [gifts, channels] = await Promise.all([
+    [gifts, channels, bots] = await Promise.all([
       api<GiftItem[]>('/api/lead-magnets'),
       api<Array<GiftChannel & { isActive?: boolean }>>('/api/channels'),
+      // Без ботів сторінка працює: подарунок видаватиме спільний бот.
+      api<ClientBotConnection[]>('/api/client-bots').catch(() => []),
     ]);
   } catch (err) {
     if (err instanceof AuthError) sessionExpired = true;
@@ -63,6 +66,7 @@ export default async function V2GiftsPage() {
     );
   }
 
+  const giftBots = bots.map(({ id, botUsername, isActive }) => ({ id, botUsername, isActive }));
   const activeChannels = channels.filter((c) => c.isActive !== false).map(({ id, title }) => ({ id, title }));
 
   if (activeChannels.length === 0) {
@@ -85,7 +89,7 @@ export default async function V2GiftsPage() {
   return (
     <>
       {header}
-      <NewGiftPanel channels={activeChannels} startOpen={gifts.length === 0} />
+      <NewGiftPanel channels={activeChannels} bots={giftBots} startOpen={gifts.length === 0} />
       {gifts.length === 0 ? (
         <EmptyState
           title="Подарунків ще немає"
@@ -93,7 +97,7 @@ export default async function V2GiftsPage() {
         />
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
-          {gifts.map((gift) => <GiftCard key={gift.id} gift={gift} channels={activeChannels} />)}
+          {gifts.map((gift) => <GiftCard key={gift.id} gift={gift} channels={activeChannels} bots={giftBots} />)}
         </div>
       )}
     </>

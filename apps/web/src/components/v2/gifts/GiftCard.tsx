@@ -5,7 +5,7 @@ import { giftStatsV2Action, publishGiftV2Action, updateGiftV2Action, type GiftFi
 import { Badge } from '@/components/v2/ui';
 import { CopyButton } from '@/components/v2/links/CopyButton';
 import { GiftForm, type GiftChannel } from './GiftForm';
-import { defaultPostText, formatFileSize, formatRate } from './gift-form';
+import { defaultPostText, formatFileSize, formatRate, type GiftBot } from './gift-form';
 
 export interface GiftItem {
   id: string;
@@ -21,12 +21,16 @@ export interface GiftItem {
   _count: { claims: number };
   /** Нема в старому API — тоді вважаємо, що файла немає. */
   file?: GiftFileInfo | null;
+  /** S4-02: бот клієнта, що видає подарунок; null — спільний бот ClearTG. */
+  botConnection?: GiftBot | null;
 }
 
 type Panel = null | 'edit' | 'publish' | 'stats';
 
 /** Один подарунок: посилання, публікація в канал, забираємість (S4-01, S4-04). */
-export function GiftCard({ gift, channels }: { gift: GiftItem; channels: GiftChannel[] }) {
+export function GiftCard({ gift, channels, bots = [] }: { gift: GiftItem; channels: GiftChannel[]; bots?: GiftBot[] }) {
+  const bot = gift.botConnection ?? null;
+  const botOff = Boolean(bot && !bot.isActive);
   const [panel, setPanel] = useState<Panel>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -84,12 +88,21 @@ export function GiftCard({ gift, channels }: { gift: GiftItem; channels: GiftCha
           <p className="mt-0.5 text-sm text-slate-500">
             {gift.channel.title} · забрали: <span className="font-semibold tabular-nums text-slate-800">{gift._count.claims}</span>
           </p>
+          <p className="mt-0.5 text-sm text-slate-500">
+            Видає: {bot ? `@${bot.botUsername}` : 'спільний бот ClearTG'}
+          </p>
           {gift.file && (
             <p className="mt-0.5 break-all text-sm text-slate-500">📎 {gift.file.fileName} · {formatFileSize(gift.file.sizeBytes)}</p>
           )}
         </div>
         <Badge tone={gift.isActive ? 'ok' : 'neutral'}>{gift.isActive ? 'Видається' : 'Вимкнено'}</Badge>
       </header>
+
+      {botOff && (
+        <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-2.5 text-sm text-amber-800">
+          Бот @{bot!.botUsername} відключений — кнопка подарунка не працює. Відкрийте «Змінити» й оберіть іншого бота.
+        </p>
+      )}
 
       <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-2.5">
         <code className="min-w-0 flex-1 truncate text-xs text-slate-700 sm:text-sm" title={gift.botLink}>{gift.botLink}</code>
@@ -115,7 +128,7 @@ export function GiftCard({ gift, channels }: { gift: GiftItem; channels: GiftCha
           <textarea id={`post-${gift.id}`} rows={4} value={postText} onChange={(e) => setPostText(e.target.value)} maxLength={4000}
             className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" />
           <p className="text-xs text-slate-500">
-            Бот опублікує пост у «{gift.channel.title}» з кнопкою «{gift.buttonText}». Боту потрібне право «Публікація повідомлень».
+            Бот ClearTG опублікує пост у «{gift.channel.title}» з кнопкою «{gift.buttonText}»{bot ? `, яка відкриє вашого бота @${bot.botUsername}` : ''}. Боту ClearTG потрібне право «Публікація повідомлень».
           </p>
           <button type="submit" disabled={pending || !gift.isActive}
             className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50">
@@ -172,6 +185,8 @@ export function GiftCard({ gift, channels }: { gift: GiftItem; channels: GiftCha
         <div className="mt-3 rounded-xl border border-slate-200 p-3.5">
           <GiftForm
             channels={channels}
+            bots={bots}
+            initialBotId={bot?.id ?? null}
             giftId={gift.id}
             initialFile={gift.file ?? null}
             initial={{

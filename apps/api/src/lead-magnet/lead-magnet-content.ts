@@ -24,6 +24,42 @@ export function giftBotLink(botUsername: string, slug: string): string {
   return `https://t.me/${botUsername}?start=${giftStartPayload(slug)}`;
 }
 
+/* ─── S4-02: через якого бота видається подарунок ──────────────────── */
+
+/** Ключ бота для file_id: у кожного бота Telegram свої file_id. */
+export const SHARED_BOT_KEY = 'shared';
+
+export function giftBotKey(botConnectionId: string | null | undefined): string {
+  return botConnectionId || SHARED_BOT_KEY;
+}
+
+/** file_id годиться лише тому боту, що його отримав. Старі записи (без бота) — від спільного. */
+export function reusableFileId(
+  file: { telegramFileId: string | null; telegramFileBot: string | null },
+  botKey: string,
+): string | null {
+  if (!file.telegramFileId) return null;
+  return (file.telegramFileBot ?? SHARED_BOT_KEY) === botKey ? file.telegramFileId : null;
+}
+
+/** Новий подарунок за замовчуванням видає бот клієнта — останній підключений з активних. */
+export function defaultGiftBotId(
+  connections: Array<{ id: string; isActive: boolean; connectedAt: Date }>,
+): string | null {
+  const active = connections.filter((c) => c.isActive);
+  active.sort((a, b) => b.connectedAt.getTime() - a.connectedAt.getTime());
+  return active[0]?.id ?? null;
+}
+
+/**
+ * Спільний бот для підписника, який прийшов по подарунок: без адмінських
+ * текстів, команд і посилань на кабінет.
+ */
+export const GIFT_RECIPIENT_TEXT =
+  '🎁 Це бот для видачі матеріалів.\n\n' +
+  'Щоб отримати подарунок, натисніть кнопку під дописом у каналі.\n\n' +
+  'Відписатися від повідомлень бота: /stop';
+
 export interface GiftContent {
   name: string;
   description?: string | null;

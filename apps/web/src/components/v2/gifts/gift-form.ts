@@ -66,3 +66,47 @@ export function bytesToBase64(bytes: Uint8Array): string {
   }
   return btoa(binary);
 }
+
+/* ─── S4-02: через якого бота видавати ─────────────────────────────── */
+
+export interface GiftBot {
+  id: string;
+  botUsername: string;
+  isActive: boolean;
+}
+
+/** '' у формі — спільний бот ClearTG. */
+export const SHARED_GIFT_BOT = '';
+
+/**
+ * Варіанти вибору: спершу боти клієнта (основний спосіб), спільний — останнім.
+ * Відключений бот показуємо лише тоді, коли подарунок досі на ньому.
+ */
+export function giftBotOptions(bots: GiftBot[], currentId: string | null = null) {
+  const options = bots
+    .filter((b) => b.isActive || b.id === currentId)
+    .map((b) => ({ value: b.id, label: `@${b.botUsername}${b.isActive ? ' — ваш бот' : ' — відключено'}` }));
+  options.push({ value: SHARED_GIFT_BOT, label: 'Спільний бот ClearTG' });
+  return options;
+}
+
+/** Новий подарунок — бот клієнта, якщо підключений. Редагування — той, що вже стоїть. */
+export function initialGiftBotId(bots: GiftBot[], current: string | null | undefined, isEdit: boolean): string {
+  if (isEdit) return current ?? SHARED_GIFT_BOT;
+  return bots.find((b) => b.isActive)?.id ?? SHARED_GIFT_BOT;
+}
+
+/** Пояснення під вибором бота. */
+export function giftBotHint(botId: string, bots: GiftBot[]): { tone: 'info' | 'warn'; text: string } {
+  const bot = bots.find((b) => b.id === botId);
+  if (bot && !bot.isActive) {
+    return { tone: 'warn', text: `Бот @${bot.botUsername} відключений — кнопка не працює. Оберіть іншого бота або підключіть цього знову в «Канали».` };
+  }
+  if (bot) {
+    return { tone: 'info', text: `Підписник отримає подарунок у вашому боті @${bot.botUsername} і залишиться в ньому. Права адміна каналу цьому боту не потрібні.` };
+  }
+  if (bots.some((b) => b.isActive)) {
+    return { tone: 'warn', text: 'Подарунок видаватиме бот ClearTG, а не ваш — підписник залишиться в чужому боті.' };
+  }
+  return { tone: 'info', text: 'Подарунок видає бот ClearTG. Щоб підписник залишався у вашому боті, підключіть свій бот у «Канали» → «Ваш бот».' };
+}

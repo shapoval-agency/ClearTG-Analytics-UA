@@ -14,7 +14,10 @@ import {
   aggregateClaimsBySource,
   claimCallbackData,
   claimSourceLabel,
+  defaultGiftBotId,
+  giftBotKey,
   giftBotLink,
+  reusableFileId,
   giftDeliveryText,
   giftIntroText,
   GIFT_FILE_CHUNK_BYTES,
@@ -42,7 +45,22 @@ export interface GiftInput {
   consentText: string;
   /** Файл буде завантажено одразу після створення — подарунок до того вимкнений. */
   withFile?: boolean;
+  /** S4-02: бот клієнта; null — спільний бот; не вказано при створенні — бот клієнта, якщо підключений. */
+  botConnectionId?: string | null;
 }
+
+/** S4-02: хто надсилає файл подарунка — спільний бот або бот клієнта. */
+export interface GiftFileSender {
+  botKey: string;
+  send(chatId: number | string, file: { fileId: string } | { data: Buffer; fileName: string }): Promise<string | null>;
+}
+
+/** Бот клієнта шукає подарунки лише свого кабінету. */
+export interface GiftScope {
+  workspaceId: string;
+}
+
+const botSelect = { select: { id: true, botUsername: true, isActive: true } } as const;
 
 /** Відповідь бота: текст + (необов'язково) inline-кнопки. */
 export interface BotReply {
@@ -113,8 +131,26 @@ export class LeadMagnetService {
     return process.env.TELEGRAM_BOT_USERNAME ?? 'cleartg_bot';
   }
 
-  async getBotLink(slug: string): Promise<string> {
-    return giftBotLink(this.botUsername(), slug);
+  /** Посилання з кнопки: у бот клієнта, якщо подарунок видає він, інакше у спільний. */
+  private botLinkFor(gift: { slug: string; botConnection?: { botUsername: string } | null }): string {
+    return giftBotLink(gift.botConnection?.botUsername ?? this.botUsername(), gift.slug);
+  }
+
+  /** S4-02: перевіряє бота з форми; undefined при створенні — бот клієнта за замовчуванням. */
+  private async resolveBot(workspaceId: string, botConnectionId: string | null | undefined, isCreate: boolean) {
+    if (botConnectionId === undefined) {
+      if (!isCreate) return undefined;
+      const connections = await this.prisma.telegramBotConnection.findMany({
+        where: { workspaceId },
+        select: { id: true, isActive: true, connectedAt: true },
+      });
+      return defaultGiftBotId(connections);
+    }
+    if (!botConnectionId) return null;
+    const bot = await this.prisma.telegramBotConnection.findFirst({ where: { id: botConnectionId, workspaceId } });
+    if (!bot) throw new BadRequestException('Бота не знайдено в цьому кабінеті');
+    if (!bot.isActive) throw new BadRequestException(`Бот @${bot.botUsername} відключений — підключіть його знову в «Канали» або оберіть іншого`);
+    return bot.id;
   }
 
   private normalize(data: Partial<GiftInput>) {
@@ -134,6 +170,7 @@ export class LeadMagnetService {
     if (!channel) throw new BadRequestException('Канал не знайдено в цьому кабінеті');
     const n = this.normalize(data);
     if (!n.contentUrl && !n.contentText && !data.withFile) throw new BadRequestException(NO_MATERIAL_TEXT);
+    const botConnectionId = await this.resolveBot(workspaceId, data.botConnectionId, true);
 
     const item = await this.prisma.leadMagnet.create({
       data: {
@@ -146,11 +183,13 @@ export class LeadMagnetService {
         contentText: n.contentText ?? null,
         ...(n.buttonText ? { buttonText: n.buttonText } : {}),
         consentText: n.consentText!,
+        botConnectionId: botConnectionId ?? null,
         // Без іншого матеріалу подарунок вмикається, коли файл завантажено.
         ...(data.withFile && !n.contentUrl && !n.contentText ? { isActive: false } : {}),
       },
+      include: { botConnection: botSelect },
     });
-    return { ...item, botLink: await this.getBotLink(item.slug) };
+    return { ...item, botLink: this.botLinkFor(item) };
   }
 
   async update(workspaceId: string, id: string, data: Partial<GiftInput> & { isActive?: boolean }) {
@@ -160,6 +199,9 @@ export class LeadMagnetService {
     const contentUrl = n.contentUrl !== undefined ? n.contentUrl : existing.contentUrl;
     const contentText = n.contentText !== undefined ? n.contentText : existing.contentText;
     if (!contentUrl && !contentText && !existing.file) throw new BadRequestException(NO_MATERIAL_TEXT);
+    // Той самий бот, навіть відключений, не заважає змінити решту полів.
+    const sameBot = (data.botConnectionId || null) === existing.botConnectionId;
+    const botConnectionId = sameBot ? undefined : await this.resolveBot(workspaceId, data.botConnectionId, false);
 
     const item = await this.prisma.leadMagnet.update({
       where: { id },
@@ -171,10 +213,11 @@ export class LeadMagnetService {
         ...(n.buttonText ? { buttonText: n.buttonText } : {}),
         ...(n.consentText ? { consentText: n.consentText } : {}),
         ...(typeof data.isActive === 'boolean' ? { isActive: data.isActive } : {}),
+        ...(botConnectionId !== undefined ? { botConnectionId } : {}),
       },
-      include: { file: fileInfoSelect },
+      include: { file: fileInfoSelect, botConnection: botSelect },
     });
-    return { ...item, botLink: await this.getBotLink(item.slug) };
+    return { ...item, botLink: this.botLinkFor(item) };
   }
 
   async list(workspaceId: string) {
@@ -184,11 +227,11 @@ export class LeadMagnetService {
         channel: { select: { id: true, title: true, username: true } },
         _count: { select: { claims: true } },
         file: fileInfoSelect,
+        botConnection: botSelect,
       },
       orderBy: { createdAt: 'desc' },
     });
-    const botUsername = this.botUsername();
-    return items.map((item) => ({ ...item, botLink: giftBotLink(botUsername, item.slug) }));
+    return items.map((item) => ({ ...item, botLink: this.botLinkFor(item) }));
   }
 
   /** S4-04: забираємість — підписники з моменту створення подарунка й отримання по джерелах. */
@@ -222,8 +265,11 @@ export class LeadMagnetService {
 
   /** S4-01: бот публікує в канал пост із кнопкою «Отримати подарунок». */
   async publishToChannel(workspaceId: string, id: string, text: string) {
-    const gift = await this.prisma.leadMagnet.findFirst({ where: { id, workspaceId }, include: { channel: true } });
+    const gift = await this.prisma.leadMagnet.findFirst({ where: { id, workspaceId }, include: { channel: true, botConnection: botSelect } });
     if (!gift) throw new NotFoundException('Подарунок не знайдено');
+    if (gift.botConnection && !gift.botConnection.isActive) {
+      throw new BadRequestException(`Бот @${gift.botConnection.botUsername} відключений — кнопка не працюватиме. Оберіть іншого бота в «Змінити».`);
+    }
     if (!gift.isActive) throw new BadRequestException('Подарунок вимкнено — увімкніть його перед публікацією');
     const body = text.trim();
     if (!body) throw new BadRequestException('Напишіть текст поста');
@@ -233,7 +279,7 @@ export class LeadMagnetService {
         gift.channel.telegramChatId,
         body,
         gift.buttonText,
-        await this.getBotLink(gift.slug),
+        this.botLinkFor(gift),
       );
       await this.audit.log({ workspaceId, action: 'lead_magnet_published', entityType: 'lead_magnet', entityId: gift.id, metadata: { messageId } });
       const postUrl = gift.channel.username ? `https://t.me/${gift.channel.username}/${messageId}` : null;
@@ -269,11 +315,15 @@ export class LeadMagnetService {
   }
 
   /** /start lm_<slug>: показуємо подарунок і кнопки. */
-  async handleStart(telegramUserId: string, slug: string): Promise<BotReply> {
-    const gift = await this.prisma.leadMagnet.findFirst({ where: { slug, isActive: true }, include: { channel: true } });
+  async handleStart(telegramUserId: string, slug: string, scope?: GiftScope): Promise<BotReply> {
+    const gift = await this.prisma.leadMagnet.findFirst({
+      where: { slug, isActive: true, ...(scope ? { workspaceId: scope.workspaceId } : {}) },
+      include: { channel: true },
+    });
     if (!gift) return { text: 'Цей подарунок більше не доступний.' };
 
-    // Для старого сценарію зі словом згоди.
+    // Для старого сценарію зі словом згоди (лише спільний бот) і щоб спільний бот
+    // упізнав підписника й не показував йому адмінське меню.
     await this.redis.set(`lm_pending:${telegramUserId}`, JSON.stringify({ slug }), 'EX', PENDING_TTL_SEC);
     await this.prisma.subscriberProfile.updateMany({
       where: { telegramUserId, workspaceId: gift.workspaceId },
@@ -284,9 +334,9 @@ export class LeadMagnetService {
   }
 
   /** Кнопка «Отримати»: перевіряємо підписку й видаємо матеріал. Натискання = згода. */
-  async handleClaim(telegramUserId: string, slug: string): Promise<BotReply> {
+  async handleClaim(telegramUserId: string, slug: string, scope?: GiftScope): Promise<BotReply> {
     const gift = await this.prisma.leadMagnet.findFirst({
-      where: { slug, isActive: true },
+      where: { slug, isActive: true, ...(scope ? { workspaceId: scope.workspaceId } : {}) },
       include: { channel: true, file: { select: { id: true } } },
     });
     if (!gift) return { text: 'Цей подарунок більше не доступний.' };
@@ -338,7 +388,7 @@ export class LeadMagnetService {
       action: 'lead_magnet_claimed',
       entityType: 'lead_magnet',
       entityId: gift.id,
-      metadata: { claimId: claim.id, subscriberProfileId: profile?.id ?? null },
+      metadata: { claimId: claim.id, subscriberProfileId: profile?.id ?? null, bot: scope ? 'client' : 'shared' },
     });
 
     return delivery(false);
@@ -441,15 +491,20 @@ export class LeadMagnetService {
    * від Telegram. Якщо file_id перестав працювати (наприклад, змінили бота) —
    * ще раз байтами.
    */
-  async sendGiftFile(chatId: number | string, giftId: string): Promise<void> {
+  async sendGiftFile(chatId: number | string, giftId: string, sender?: GiftFileSender): Promise<void> {
+    const via: GiftFileSender = sender ?? {
+      botKey: giftBotKey(null),
+      send: (to, f) => this.telegram.sendDocument(to, f),
+    };
     const file = await this.prisma.leadMagnetFile.findUnique({
       where: { leadMagnetId: giftId },
-      select: { id: true, telegramFileId: true },
+      select: { id: true, telegramFileId: true, telegramFileBot: true },
     });
     if (!file) return;
-    if (file.telegramFileId) {
+    const fileId = reusableFileId(file, via.botKey);
+    if (fileId) {
       try {
-        await this.telegram.sendDocument(chatId, { fileId: file.telegramFileId });
+        await via.send(chatId, { fileId });
         return;
       } catch (err) {
         this.logger.warn(`Gift file_id rejected, re-uploading: ${String(err)}`);
@@ -457,8 +512,13 @@ export class LeadMagnetService {
     }
     const full = await this.prisma.leadMagnetFile.findUnique({ where: { id: file.id }, select: { data: true, fileName: true } });
     if (!full) return;
-    const fileId = await this.telegram.sendDocument(chatId, { data: Buffer.from(full.data), fileName: full.fileName });
-    if (fileId) await this.prisma.leadMagnetFile.updateMany({ where: { id: file.id }, data: { telegramFileId: fileId } });
+    const newFileId = await via.send(chatId, { data: Buffer.from(full.data), fileName: full.fileName });
+    if (newFileId) {
+      await this.prisma.leadMagnetFile.updateMany({
+        where: { id: file.id },
+        data: { telegramFileId: newFileId, telegramFileBot: via.botKey },
+      });
+    }
   }
 
   /** Старий сценарій: людина надіслала слово згоди замість натискання кнопки. */
@@ -468,5 +528,16 @@ export class LeadMagnetService {
     if (!pending) return null;
     const { slug } = JSON.parse(pending) as { slug: string };
     return this.handleClaim(telegramUserId, slug);
+  }
+
+  /**
+   * S4-02: людина прийшла в спільний бот по подарунок — їй не показуємо адмінське
+   * меню. Ознаки: забирала подарунок або щойно відкрила його в боті.
+   */
+  async isGiftRecipient(telegramUserId: string): Promise<boolean> {
+    if (!telegramUserId) return false;
+    if (await this.redis.exists(`lm_pending:${telegramUserId}`)) return true;
+    const claim = await this.prisma.leadMagnetClaim.findFirst({ where: { telegramUserId }, select: { id: true } });
+    return Boolean(claim);
   }
 }
