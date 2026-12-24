@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cancelMailingV2Action } from '@/app/v2/actions';
 import { Badge } from '@/components/v2/ui';
-import { MAILING_STATUS, formatBytes, mailingProgress, type MailingItem } from './mailing-form';
+import { MAILING_STATUS, formatBytes, mailingProgress, visibleText, type MailingItem } from './mailing-form';
 
 const kyiv = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short' });
 
@@ -45,7 +45,7 @@ function MailingRow({ mailing: m }: { mailing: MailingItem }) {
     <article className="min-w-0 rounded-[18px] border border-[#dbe4f0] bg-white p-4 shadow-[0_10px_34px_rgba(20,52,110,0.055)]">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="break-words font-bold text-[#102044]">{m.name}</h3>
+          <h3 className="break-words font-bold text-[#102044]">{visibleText(m.name)}</h3>
           <p className="text-sm text-slate-500">
             @{m.botConnection.botUsername} · {m.status === 'SCHEDULED' && m.scheduledAt
               ? `надішлеться ${kyiv.format(new Date(m.scheduledAt))}`
