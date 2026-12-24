@@ -747,6 +747,37 @@ export async function giftStatsV2Action(id: string) {
   return { error: res.error, stats: res.data };
 }
 
+/* ─── Серія після подарунка (S4-05/S4-06) ──────────────────────────── */
+
+export interface GiftSeries {
+  viaClientBot: boolean;
+  steps: Array<{ id: string; delayMinutes: number; content: string; sent: number; failed: number }>;
+  people: { active: number; done: number; stopped: number; stoppedBy: Array<{ reason: string; count: number }> };
+}
+
+const seriesPath = (giftId: string) => `/api/lead-magnets/${encodeURIComponent(giftId)}/series`;
+
+export async function giftSeriesV2Action(giftId: string) {
+  const res = await giftRequest<GiftSeries>(seriesPath(giftId), { method: 'GET' }, 'Не вдалося завантажити серію');
+  return { error: res.error, series: res.data };
+}
+
+export async function saveSeriesStepV2Action(giftId: string, step: { id?: string; delayMinutes: number; content: string }) {
+  const path = step.id ? `${seriesPath(giftId)}/steps/${encodeURIComponent(step.id)}` : `${seriesPath(giftId)}/steps`;
+  const res = await giftRequest(path, {
+    method: step.id ? 'PATCH' : 'POST',
+    json: { delayMinutes: step.delayMinutes, content: step.content },
+    revalidate: false,
+  }, 'Не вдалося зберегти повідомлення');
+  return { error: res.error };
+}
+
+export async function removeSeriesStepV2Action(giftId: string, stepId: string) {
+  const res = await giftRequest(`${seriesPath(giftId)}/steps/${encodeURIComponent(stepId)}`, { method: 'DELETE', revalidate: false },
+    'Не вдалося видалити повідомлення');
+  return { error: res.error };
+}
+
 /* ─── Розсилки через бота клієнта (S4-07…S4-10) ────────────────────── */
 
 export type MailingAudienceInput = { kind: 'all' } | { kind: 'link' | 'campaign' | 'gift'; id: string };

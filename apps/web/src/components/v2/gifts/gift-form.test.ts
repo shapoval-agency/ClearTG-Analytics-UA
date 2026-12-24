@@ -3,6 +3,7 @@ import {
   DEFAULT_GIFT_BUTTON, DEFAULT_GIFT_CONSENT, MAX_GIFT_FILE_BYTES, bytesToBase64, defaultPostText, formatFileSize, formatRate,
   validateGiftFile, validateGiftForm, type GiftFormValues,
   SHARED_GIFT_BOT, giftBotHint, giftBotOptions, initialGiftBotId, type GiftBot,
+  delayToMinutes, formatSeriesDelay, minutesToDelay, validateSeriesStep,
 } from './gift-form';
 
 const base: GiftFormValues = {
@@ -103,5 +104,22 @@ describe('S4-02: вибір бота подарунка', () => {
     expect(giftBotHint('b2', bots).tone).toBe('warn');
     expect(giftBotHint(SHARED_GIFT_BOT, bots)).toMatchObject({ tone: 'warn' });
     expect(giftBotHint(SHARED_GIFT_BOT, []).text).toContain('підключіть свій бот');
+  });
+});
+
+describe('S4-05: затримка кроку серії', () => {
+  it('переводить одиниці туди й назад', () => {
+    expect(delayToMinutes(2, 'days')).toBe(2880);
+    expect(minutesToDelay(2880)).toEqual({ value: 2, unit: 'days' });
+    expect(minutesToDelay(180)).toEqual({ value: 3, unit: 'hours' });
+    expect(minutesToDelay(90)).toEqual({ value: 90, unit: 'minutes' });
+    expect(formatSeriesDelay(1440)).toBe('через 1 дн');
+  });
+
+  it('перевіряє межі', () => {
+    expect(validateSeriesStep(1, 'hours', 'Привіт')).toBeNull();
+    expect(validateSeriesStep(0, 'minutes', 'Привіт')).toMatch(/1 хвилина/);
+    expect(validateSeriesStep(61, 'days', 'Привіт')).toMatch(/60 днів/);
+    expect(validateSeriesStep(1, 'hours', '  ')).toMatch(/текст/);
   });
 });

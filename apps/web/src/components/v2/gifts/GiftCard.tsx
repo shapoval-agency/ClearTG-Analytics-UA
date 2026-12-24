@@ -5,6 +5,7 @@ import { giftStatsV2Action, publishGiftV2Action, updateGiftV2Action, type GiftFi
 import { Badge } from '@/components/v2/ui';
 import { CopyButton } from '@/components/v2/links/CopyButton';
 import { GiftForm, type GiftChannel } from './GiftForm';
+import { GiftSeriesPanel } from './GiftSeriesPanel';
 import { defaultPostText, formatFileSize, formatRate, type GiftBot } from './gift-form';
 
 export interface GiftItem {
@@ -25,7 +26,7 @@ export interface GiftItem {
   botConnection?: GiftBot | null;
 }
 
-type Panel = null | 'edit' | 'publish' | 'stats';
+type Panel = null | 'edit' | 'publish' | 'stats' | 'series';
 
 /** Один подарунок: посилання, публікація в канал, забираємість (S4-01, S4-04). */
 export function GiftCard({ gift, channels, bots = [] }: { gift: GiftItem; channels: GiftChannel[]; bots?: GiftBot[] }) {
@@ -115,6 +116,7 @@ export function GiftCard({ gift, channels, bots = [] }: { gift: GiftItem; channe
       <div className="mt-3 flex flex-wrap gap-1">
         {tab('publish', 'Опублікувати пост')}
         {tab('stats', 'Хто забрав')}
+        {tab('series', 'Серія')}
         {tab('edit', 'Змінити')}
         <button type="button" onClick={toggleActive} disabled={pending}
           className="rounded-xl px-3 py-2 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-50">
@@ -178,6 +180,12 @@ export function GiftCard({ gift, channels, bots = [] }: { gift: GiftItem; channe
               )}
             </>
           )}
+        </div>
+      )}
+
+      {panel === 'series' && (
+        <div className="mt-3 rounded-xl border border-slate-200 p-3.5">
+          <GiftSeriesPanel giftId={gift.id} />
         </div>
       )}
 

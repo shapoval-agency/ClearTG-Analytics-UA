@@ -110,3 +110,37 @@ export function giftBotHint(botId: string, bots: GiftBot[]): { tone: 'info' | 'w
   }
   return { tone: 'info', text: 'Подарунок видає бот ClearTG. Щоб підписник залишався у вашому боті, підключіть свій бот у «Канали» → «Ваш бот».' };
 }
+
+/* ─── S4-05: серія після подарунка ─────────────────────────────────── */
+
+export type DelayUnit = 'minutes' | 'hours' | 'days';
+const UNIT_MINUTES: Record<DelayUnit, number> = { minutes: 1, hours: 60, days: 60 * 24 };
+export const DELAY_UNIT_LABELS: Record<DelayUnit, string> = { minutes: 'хв', hours: 'год', days: 'дн' };
+export const SERIES_MAX_STEPS = 10;
+export const SERIES_MAX_TEXT = 3800;
+
+export function delayToMinutes(value: number, unit: DelayUnit): number {
+  return Math.round(value * UNIT_MINUTES[unit]);
+}
+
+/** Найкрупніша одиниця, у якій затримка ціла: 2880 хв → 2 дн. */
+export function minutesToDelay(minutes: number): { value: number; unit: DelayUnit } {
+  if (minutes > 0 && minutes % UNIT_MINUTES.days === 0) return { value: minutes / UNIT_MINUTES.days, unit: 'days' };
+  if (minutes > 0 && minutes % UNIT_MINUTES.hours === 0) return { value: minutes / UNIT_MINUTES.hours, unit: 'hours' };
+  return { value: minutes, unit: 'minutes' };
+}
+
+export function formatSeriesDelay(minutes: number): string {
+  const { value, unit } = minutesToDelay(minutes);
+  return `через ${value} ${DELAY_UNIT_LABELS[unit]}`;
+}
+
+export function validateSeriesStep(value: number, unit: DelayUnit, content: string): string | null {
+  const minutes = delayToMinutes(value, unit);
+  if (!Number.isFinite(value) || minutes < 1) return 'Затримка — щонайменше 1 хвилина';
+  if (minutes > 60 * 24 * 60) return 'Затримка — не більше 60 днів';
+  const text = content.trim();
+  if (!text) return 'Напишіть текст повідомлення';
+  if (text.length > SERIES_MAX_TEXT) return `Текст задовгий — до ${SERIES_MAX_TEXT} символів`;
+  return null;
+}

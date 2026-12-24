@@ -737,6 +737,8 @@ model LeadMagnet {
   botConnection TelegramBotConnection? @relation(fields: [botConnectionId], references: [id], onDelete: SetNull)
   claims    LeadMagnetClaim[]
   file      LeadMagnetFile?
+  seriesSteps       GiftSeriesStep[]
+  seriesEnrollments GiftSeriesEnrollment[]
 
   @@index([workspaceId])
   @@map("lead_magnets")
@@ -801,6 +803,67 @@ model Mailing {
   recipients MailingRecipient[]
 
   @@map("mailings")
+}
+
+/// S4-05: крок серії після подарунка. Затримка — від моменту, коли людина забрала подарунок.
+/// Видалений крок зникає з бази, тож нікому вже не прийде.
+model GiftSeriesStep {
+  id           String   @id @default(cuid())
+  leadMagnetId String   @map("lead_magnet_id")
+  delayMinutes Int      @map("delay_minutes")
+  content      String
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  leadMagnet LeadMagnet           @relation(fields: [leadMagnetId], references: [id], onDelete: Cascade)
+  deliveries GiftSeriesDelivery[]
+
+  @@index([leadMagnetId])
+  @@map("gift_series_steps")
+}
+
+enum GiftSeriesEnrollmentStatus {
+  ACTIVE
+  DONE
+  STOPPED
+}
+
+/// S4-05/S4-06: людина в серії одного подарунка. Два подарунки — дві серії.
+/// Зупинена серія (відписка від каналу, блок бота, /stop) не відновлюється.
+model GiftSeriesEnrollment {
+  id              String                     @id @default(cuid())
+  leadMagnetId    String                     @map("lead_magnet_id")
+  botConnectionId String                     @map("bot_connection_id")
+  telegramUserId  String                     @map("telegram_user_id")
+  status          GiftSeriesEnrollmentStatus @default(ACTIVE)
+  stopReason      String?                    @map("stop_reason")
+  startedAt       DateTime                   @default(now()) @map("started_at")
+  /// Коли планувальнику знову глянути на цю людину: час наступного кроку.
+  nextCheckAt     DateTime                   @default(now()) @map("next_check_at")
+  finishedAt      DateTime?                  @map("finished_at")
+
+  leadMagnet LeadMagnet           @relation(fields: [leadMagnetId], references: [id], onDelete: Cascade)
+  deliveries GiftSeriesDelivery[]
+
+  @@unique([leadMagnetId, telegramUserId])
+  @@index([status, nextCheckAt])
+  @@map("gift_series_enrollments")
+}
+
+model GiftSeriesDelivery {
+  id           String   @id @default(cuid())
+  enrollmentId String   @map("enrollment_id")
+  stepId       String   @map("step_id")
+  /// SENT | FAILED | BLOCKED
+  status       String
+  error        String?
+  sentAt       DateTime @default(now()) @map("sent_at")
+
+  enrollment GiftSeriesEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  step       GiftSeriesStep       @relation(fields: [stepId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, stepId])
+  @@map("gift_series_deliveries")
 }
 
 enum BotMailingStatus {

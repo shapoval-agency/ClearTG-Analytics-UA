@@ -121,7 +121,7 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
       const userId = String(ctx.from?.id ?? '');
       const workspaceId = await this.workspaceOf(connectionId);
       if (!slug || !userId || !workspaceId) return;
-      const result = await this.leadMagnet.handleClaim(userId, slug, { workspaceId });
+      const result = await this.leadMagnet.handleClaim(userId, slug, { workspaceId, botConnectionId: connectionId });
       await this.replyGift(connectionId, bot, ctx, result);
     });
 
