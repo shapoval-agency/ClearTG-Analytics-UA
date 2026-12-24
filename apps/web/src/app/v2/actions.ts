@@ -683,6 +683,8 @@ export interface GiftInput {
   consentText: string;
   /** Файл завантажать одразу після створення (S4-03). */
   withFile?: boolean;
+  /** S4-02: бот клієнта; null — спільний бот ClearTG. */
+  botConnectionId?: string | null;
 }
 
 export interface GiftFileInfo {

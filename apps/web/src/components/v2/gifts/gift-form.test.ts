@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_GIFT_BUTTON, DEFAULT_GIFT_CONSENT, MAX_GIFT_FILE_BYTES, bytesToBase64, defaultPostText, formatFileSize, formatRate,
   validateGiftFile, validateGiftForm, type GiftFormValues,
+  SHARED_GIFT_BOT, giftBotHint, giftBotOptions, initialGiftBotId, type GiftBot,
 } from './gift-form';
 
 const base: GiftFormValues = {
@@ -71,5 +72,36 @@ describe('gift file', () => {
   it('encodes bytes to base64 like Node does, including large chunks', () => {
     const bytes = new Uint8Array(512 * 1024).map((_, i) => (i * 31) % 256);
     expect(bytesToBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'));
+  });
+});
+
+describe('S4-02: вибір бота подарунка', () => {
+  const bots: GiftBot[] = [
+    { id: 'b1', botUsername: 'school_bot', isActive: true },
+    { id: 'b2', botUsername: 'old_bot', isActive: false },
+  ];
+
+  it('бот клієнта — першим, спільний — останнім, відключений прихований', () => {
+    expect(giftBotOptions(bots).map((o) => o.value)).toEqual(['b1', SHARED_GIFT_BOT]);
+  });
+
+  it('відключений бот видно, якщо подарунок досі на ньому', () => {
+    const opts = giftBotOptions(bots, 'b2');
+    expect(opts.map((o) => o.value)).toEqual(['b1', 'b2', SHARED_GIFT_BOT]);
+    expect(opts[1].label).toContain('відключено');
+  });
+
+  it('новий подарунок — бот клієнта; без нього — спільний', () => {
+    expect(initialGiftBotId(bots, undefined, false)).toBe('b1');
+    expect(initialGiftBotId([], undefined, false)).toBe(SHARED_GIFT_BOT);
+    expect(initialGiftBotId(bots, null, true)).toBe(SHARED_GIFT_BOT);
+    expect(initialGiftBotId(bots, 'b2', true)).toBe('b2');
+  });
+
+  it('підказки', () => {
+    expect(giftBotHint('b1', bots).tone).toBe('info');
+    expect(giftBotHint('b2', bots).tone).toBe('warn');
+    expect(giftBotHint(SHARED_GIFT_BOT, bots)).toMatchObject({ tone: 'warn' });
+    expect(giftBotHint(SHARED_GIFT_BOT, []).text).toContain('підключіть свій бот');
   });
 });

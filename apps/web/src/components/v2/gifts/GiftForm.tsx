@@ -3,7 +3,8 @@
 import { useRef, useState, useTransition } from 'react';
 import { createGiftV2Action, removeGiftFileV2Action, updateGiftV2Action, type GiftFileInfo } from '@/app/v2/actions';
 import {
-  DEFAULT_GIFT_BUTTON, DEFAULT_GIFT_CONSENT, formatFileSize, validateGiftFile, validateGiftForm, type GiftFormValues,
+  DEFAULT_GIFT_BUTTON, DEFAULT_GIFT_CONSENT, formatFileSize, giftBotHint, giftBotOptions, initialGiftBotId,
+  validateGiftFile, validateGiftForm, type GiftBot, type GiftFormValues,
 } from './gift-form';
 import { uploadGiftFile } from './gift-upload';
 
@@ -18,12 +19,18 @@ export interface GiftChannel {
  */
 export function GiftForm({
   channels,
+  bots = [],
+  initialBotId,
   initial,
   initialFile = null,
   giftId,
   onDone,
 }: {
   channels: GiftChannel[];
+  /** S4-02: боти клієнта цього кабінету. */
+  bots?: GiftBot[];
+  /** Бот, що зараз видає подарунок (редагування); null — спільний. */
+  initialBotId?: string | null;
   initial?: Partial<GiftFormValues>;
   /** Уже завантажений файл (редагування). */
   initialFile?: GiftFileInfo | null;
@@ -41,6 +48,9 @@ export function GiftForm({
     buttonText: initial?.buttonText ?? DEFAULT_GIFT_BUTTON,
     consentText: initial?.consentText ?? DEFAULT_GIFT_CONSENT,
   });
+  const [botId, setBotId] = useState(() => initialGiftBotId(bots, initialBotId, Boolean(giftId)));
+  const botOptions = giftBotOptions(bots, initialBotId ?? null);
+  const botHint = giftBotHint(botId, bots);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [file, setFile] = useState<File | null>(null);
@@ -92,7 +102,7 @@ export function GiftForm({
           const uploadError = await upload(giftId, file);
           if (uploadError) return setError(uploadError);
         }
-        const res = await updateGiftV2Action(giftId, rest);
+        const res = await updateGiftV2Action(giftId, { ...rest, botConnectionId: botId || null });
         if (res.error) return setError(res.error);
         if (initialFile && !file && !keepExisting) {
           const removed = await removeGiftFileV2Action(giftId);
@@ -100,7 +110,7 @@ export function GiftForm({
         }
         onDone?.(null);
       } else {
-        const res = await createGiftV2Action({ ...values, withFile: Boolean(file) });
+        const res = await createGiftV2Action({ ...values, withFile: Boolean(file), botConnectionId: botId || null });
         if (res.error || !res.id) return setError(res.error ?? 'Не вдалося створити подарунок');
         if (!file) return onDone?.(res.botLink);
         const uploadError = await upload(res.id, file);
@@ -132,6 +142,19 @@ export function GiftForm({
           <p className="mt-1 text-xs text-slate-500">Подарунок отримають лише підписники цього каналу.</p>
         </div>
       )}
+
+      <div>
+        <label htmlFor={id('bot')} className={label}>Хто видає подарунок</label>
+        <select id={id('bot')} className={field} value={botId} onChange={(e) => setBotId(e.target.value)}>
+          {botOptions.map((o) => <option key={o.value || 'shared'} value={o.value}>{o.label}</option>)}
+        </select>
+        <p className={`mt-1 text-xs ${botHint.tone === 'warn' ? 'text-amber-700' : 'text-slate-500'}`}>{botHint.text}</p>
+        {giftId && botId !== (initialBotId ?? '') && (
+          <p className="mt-1 text-xs text-amber-700">
+            Посилання для кнопки зміниться. Уже опубліковані кнопки ведуть на старого бота — опублікуйте пост заново.
+          </p>
+        )}
+      </div>
 
       <div>
         <label htmlFor={id('name')} className={label}>Назва подарунка</label>

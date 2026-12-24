@@ -6,7 +6,7 @@ import { AttributionService } from '../attribution/attribution.service';
 import { ConversionService } from '../conversion/conversion.service';
 import { CryptoService } from '../crypto/crypto.service';
 import { LeadMagnetService } from '../lead-magnet/lead-magnet.service';
-import { parseClaimCallback } from '../lead-magnet/lead-magnet-content';
+import { GIFT_RECIPIENT_TEXT, parseClaimCallback } from '../lead-magnet/lead-magnet-content';
 import { InviteLinkService } from './invite-link.service';
 import { BotAdminService } from './bot-admin.service';
 import { tryPublicAppUrl } from '../common/public-app-url';
@@ -18,7 +18,7 @@ import {
   didInvitePermissionChange,
   isMissingInvitePermission,
 } from '@cleartg/shared';
-import { Bot, InputFile, webhookCallback } from 'grammy';
+import { Bot, Context, InputFile, webhookCallback } from 'grammy';
 import { MembershipEventType, Prisma } from '@cleartg/database';
 
 /** Оновлення, які бот має отримувати (polling і webhook). */
@@ -140,8 +140,10 @@ export class TelegramService implements OnModuleInit {
         return;
       }
 
-      const linked = Boolean(await this.botAdmin.getLinkedUser(userId));
-      await this.botAdmin.sendWelcomeMenu(ctx, linked);
+      if (!(await this.replyToGiftRecipient(ctx, userId))) {
+        const linked = Boolean(await this.botAdmin.getLinkedUser(userId));
+        await this.botAdmin.sendWelcomeMenu(ctx, linked);
+      }
 
       await this.prisma.subscriberProfile.updateMany({
         where: { telegramUserId: userId },
@@ -151,12 +153,14 @@ export class TelegramService implements OnModuleInit {
 
     this.bot.command('menu', async (ctx) => {
       const userId = String(ctx.from?.id ?? '');
+      if (await this.replyToGiftRecipient(ctx, userId)) return;
       const linked = Boolean(await this.botAdmin.getLinkedUser(userId));
       await this.botAdmin.sendWelcomeMenu(ctx, linked);
     });
 
     this.bot.command('help', async (ctx) => {
       const userId = String(ctx.from?.id ?? '');
+      if (await this.replyToGiftRecipient(ctx, userId)) return;
       await ctx.reply(this.botAdmin.helpText(), {
         reply_markup: (await this.botAdmin.getLinkedUser(userId))
           ? this.botAdmin.mainMenuKeyboard()
@@ -165,18 +169,22 @@ export class TelegramService implements OnModuleInit {
     });
 
     this.bot.command('report', async (ctx) => {
+      if (await this.replyToGiftRecipient(ctx, String(ctx.from?.id ?? ''))) return;
       await this.botAdmin.sendReportToChat(ctx, String(ctx.from?.id ?? ''), 'yesterday');
     });
 
     this.bot.command('channels', async (ctx) => {
+      if (await this.replyToGiftRecipient(ctx, String(ctx.from?.id ?? ''))) return;
       await this.botAdmin.sendChannelsList(ctx, String(ctx.from?.id ?? ''));
     });
 
     this.bot.command('subscribers', async (ctx) => {
+      if (await this.replyToGiftRecipient(ctx, String(ctx.from?.id ?? ''))) return;
       await this.botAdmin.sendRecentSubscribers(ctx, String(ctx.from?.id ?? ''));
     });
 
     this.bot.command('cabinet', async (ctx) => {
+      if (await this.replyToGiftRecipient(ctx, String(ctx.from?.id ?? ''))) return;
       const url = tryPublicAppUrl(this.config);
       if (!url) {
         await ctx.reply(
@@ -791,6 +799,19 @@ export class TelegramService implements OnModuleInit {
     const input = 'fileId' in file ? file.fileId : new InputFile(file.data, file.fileName);
     const message = await this.bot.api.sendDocument(chatId, input);
     return message.document?.file_id ?? null;
+  }
+
+  /**
+   * S4-02: підписник, що прийшов по подарунок, не бачить адмінських текстів,
+   * команд і посилань на кабінет — лише нейтральну підказку. Прив'язаним
+   * адміністраторам меню показується як завжди.
+   */
+  private async replyToGiftRecipient(ctx: Context, userId: string): Promise<boolean> {
+    if (!userId) return false;
+    if (await this.botAdmin.getLinkedUser(userId)) return false;
+    if (!(await this.leadMagnet.isGiftRecipient(userId))) return false;
+    await ctx.reply(GIFT_RECIPIENT_TEXT);
+    return true;
   }
 
   /** Файл подарунка не повинен валити обробник: текст уже надіслано, пишемо в лог. */

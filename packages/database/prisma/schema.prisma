@@ -176,6 +176,7 @@ model TelegramBotConnection {
   workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   trackingLinks TrackingLink[]
   startEvents BotStartEvent[]
+  leadMagnets LeadMagnet[]
 
   @@map("telegram_bot_connections")
 }
@@ -721,10 +722,13 @@ model LeadMagnet {
   buttonText  String   @default("Отримати подарунок") @map("button_text")
   consentText String   @map("consent_text")
   isActive    Boolean  @default(true) @map("is_active")
+  /// S4-02: бот клієнта, що видає подарунок. null — спільний бот ClearTG.
+  botConnectionId String? @map("bot_connection_id")
   createdAt   DateTime @default(now()) @map("created_at")
 
-  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  channel   Channel           @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  workspace     Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel       Channel                @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  botConnection TelegramBotConnection? @relation(fields: [botConnectionId], references: [id], onDelete: SetNull)
   claims    LeadMagnetClaim[]
   file      LeadMagnetFile?
 
@@ -742,6 +746,8 @@ model LeadMagnetFile {
   sizeBytes      Int      @map("size_bytes")
   data           Bytes
   telegramFileId String?  @map("telegram_file_id")
+  /// S4-02: file_id дійсний лише для бота, що його отримав: 'shared' або id підключення бота клієнта.
+  telegramFileBot String? @map("telegram_file_bot")
   createdAt      DateTime @default(now()) @map("created_at")
 
   leadMagnet LeadMagnet @relation(fields: [leadMagnetId], references: [id], onDelete: Cascade)

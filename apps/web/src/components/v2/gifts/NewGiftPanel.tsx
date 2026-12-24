@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import { CopyButton } from '@/components/v2/links/CopyButton';
 import { GiftForm, type GiftChannel } from './GiftForm';
+import type { GiftBot } from './gift-form';
 
 /** Кнопка «+ Новий подарунок» з формою; після створення показує готове посилання. */
-export function NewGiftPanel({ channels, startOpen = false }: { channels: GiftChannel[]; startOpen?: boolean }) {
+export function NewGiftPanel({ channels, bots = [], startOpen = false }: { channels: GiftChannel[]; bots?: GiftBot[]; startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [created, setCreated] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -29,6 +30,7 @@ export function NewGiftPanel({ channels, startOpen = false }: { channels: GiftCh
           <GiftForm
             key={formKey}
             channels={channels}
+            bots={bots}
             onDone={(botLink, warn) => { setCreated(botLink); setWarning(warn ?? null); setOpen(false); setFormKey((k) => k + 1); }}
           />
         </>

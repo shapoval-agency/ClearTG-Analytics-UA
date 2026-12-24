@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GIFT_RECIPIENT_TEXT,
+  SHARED_BOT_KEY,
+  defaultGiftBotId,
+  giftBotKey,
+  reusableFileId,
   aggregateClaimsBySource,
   claimCallbackData,
   claimSourceLabel,
@@ -112,5 +117,37 @@ describe('gift file (S4-03)', () => {
     expect(giftFileChunkCount(1)).toBe(1);
     expect(giftFileChunkCount(GIFT_FILE_CHUNK_BYTES)).toBe(1);
     expect(giftFileChunkCount(GIFT_FILE_CHUNK_BYTES + 1)).toBe(2);
+  });
+});
+
+describe('S4-02: бот подарунка', () => {
+  it('ключ бота: null — спільний', () => {
+    expect(giftBotKey(null)).toBe(SHARED_BOT_KEY);
+    expect(giftBotKey(undefined)).toBe(SHARED_BOT_KEY);
+    expect(giftBotKey('conn1')).toBe('conn1');
+  });
+
+  it('file_id іншого бота не використовується', () => {
+    expect(reusableFileId({ telegramFileId: 'F', telegramFileBot: 'conn1' }, 'conn1')).toBe('F');
+    expect(reusableFileId({ telegramFileId: 'F', telegramFileBot: 'conn1' }, SHARED_BOT_KEY)).toBeNull();
+    expect(reusableFileId({ telegramFileId: 'F', telegramFileBot: null }, SHARED_BOT_KEY)).toBe('F');
+    expect(reusableFileId({ telegramFileId: 'F', telegramFileBot: null }, 'conn1')).toBeNull();
+    expect(reusableFileId({ telegramFileId: null, telegramFileBot: 'conn1' }, 'conn1')).toBeNull();
+  });
+
+  it('за замовчуванням — останній активний бот клієнта, інакше спільний', () => {
+    const d = (s: string) => new Date(s);
+    expect(defaultGiftBotId([])).toBeNull();
+    expect(defaultGiftBotId([{ id: 'a', isActive: false, connectedAt: d('2026-12-01') }])).toBeNull();
+    expect(defaultGiftBotId([
+      { id: 'old', isActive: true, connectedAt: d('2026-11-01') },
+      { id: 'new', isActive: true, connectedAt: d('2026-12-01') },
+      { id: 'off', isActive: false, connectedAt: d('2026-12-20') },
+    ])).toBe('new');
+  });
+
+  it('текст для підписника в спільному боті без адмінських команд', () => {
+    expect(GIFT_RECIPIENT_TEXT).not.toMatch(/кабінет|\/report|\/channels|адмін/i);
+    expect(GIFT_RECIPIENT_TEXT).toContain('/stop');
   });
 });
