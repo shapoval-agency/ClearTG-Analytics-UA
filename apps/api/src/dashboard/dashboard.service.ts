@@ -1128,7 +1128,8 @@ export class DashboardService {
   ) {
     const { limit = 100, botConnectionId, status, search } = opts;
 
-    const where: Prisma.BotStartEventWhereInput = { workspaceId };
+    // S4-07: хто відкрив бота по подарунок, а не за посиланням, — не перехід.
+    const where: Prisma.BotStartEventWhereInput = { workspaceId, viaGift: false };
     if (botConnectionId) where.botConnectionId = botConnectionId;
     if (status) where.status = status;
     if (search) {
@@ -1164,8 +1165,8 @@ export class DashboardService {
       this.prisma.clickEvent.count({
         where: { workspaceId, trackingLink: { destinationMode: 'CLIENT_BOT_START' } },
       }),
-      this.prisma.botStartEvent.count({ where: { workspaceId } }),
-      this.prisma.botStartEvent.count({ where: { workspaceId, status: 'BLOCKED' } }),
+      this.prisma.botStartEvent.count({ where: { workspaceId, viaGift: false } }),
+      this.prisma.botStartEvent.count({ where: { workspaceId, viaGift: false, status: 'BLOCKED' } }),
     ]);
 
     return {

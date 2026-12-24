@@ -23,6 +23,12 @@ import { BotStartEventStatus } from '@cleartg/database';
  * від TelegramService (той адмінить канали). Дані з різних клієнтських ботів
  * ізольовані одне від одного через botConnectionId.
  */
+export class ClientBotNotRunningError extends Error {
+  constructor(connectionId: string) {
+    super(`Клієнтський бот ${connectionId} не запущений`);
+  }
+}
+
 @Injectable()
 export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
   private bots = new Map<string, Bot>();
@@ -127,6 +133,11 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.subscriberProfile.updateMany({
         where: { telegramUserId: userId, workspaceId },
         data: { botOptedOut: true },
+      });
+      // S4-10: розсилки цього бота більше не приходять.
+      await this.prisma.botStartEvent.updateMany({
+        where: { botConnectionId: connectionId, telegramUserId: userId },
+        data: { optedOutAt: new Date() },
       });
     });
 
@@ -280,6 +291,8 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
     // S4-02: /start lm_<slug> — подарунок цього кабінету.
     if (payload.startsWith('lm_')) {
       const bot = this.bots.get(connectionId);
+      // S4-07: людина сама натиснула «Старт» — їй можна писати розсилки цього бота.
+      await this.rememberStart(connectionId, connection.workspaceId, telegramUserId, ctx.from?.username, null, true);
       const result = await this.leadMagnet.handleStart(telegramUserId, payload.slice(3), {
         workspaceId: connection.workspaceId,
       });
@@ -297,33 +310,62 @@ export class ClientBotRuntimeService implements OnModuleInit, OnModuleDestroy {
       if (click) validClickEventId = click.id;
     }
 
-    const existing = await this.prisma.botStartEvent.findUnique({
-      where: {
-        botConnectionId_telegramUserId: { botConnectionId: connectionId, telegramUserId },
-      },
-    });
-
-    if (existing) {
-      // Повторний /start того самого користувача — не створюємо другий перехід,
-      // не перезаписуємо clickEventId (перше джерело атрибуції лишається чинним).
-      await this.prisma.botStartEvent.update({
-        where: { id: existing.id },
-        data: { status: BotStartEventStatus.ACTIVE },
-      });
-    } else {
-      await this.prisma.botStartEvent.create({
-        data: {
-          workspaceId: connection.workspaceId,
-          botConnectionId: connectionId,
-          clickEventId: validClickEventId,
-          telegramUserId,
-          telegramUsername: ctx.from?.username,
-          status: BotStartEventStatus.ACTIVE,
-        },
-      });
-    }
+    await this.rememberStart(connectionId, connection.workspaceId, telegramUserId, ctx.from?.username, validClickEventId, false);
 
     await ctx.reply('Дякуємо! Заявку прийнято, з вами зв\'яжуться найближчим часом.');
+  }
+
+  /**
+   * Один рядок на пару (бот, людина). Повторний /start не створює другий перехід
+   * і не перезаписує clickEventId (перше джерело лишається), але знімає
+   * блокування й відписку: людина знову сама почала діалог.
+   * Хто вперше прийшов по подарунок, а потім за посиланням, — стає переходом
+   * за посиланням (viaGift = false).
+   */
+  private async rememberStart(
+    connectionId: string,
+    workspaceId: string,
+    telegramUserId: string,
+    username: string | undefined,
+    clickEventId: string | null,
+    viaGift: boolean,
+  ) {
+    const existing = await this.prisma.botStartEvent.findUnique({
+      where: { botConnectionId_telegramUserId: { botConnectionId: connectionId, telegramUserId } },
+    });
+    if (existing) {
+      await this.prisma.botStartEvent.update({
+        where: { id: existing.id },
+        data: {
+          status: BotStartEventStatus.ACTIVE,
+          optedOutAt: null,
+          ...(!viaGift && existing.viaGift ? { viaGift: false, clickEventId: existing.clickEventId ?? clickEventId } : {}),
+        },
+      });
+      return;
+    }
+    await this.prisma.botStartEvent.create({
+      data: {
+        workspaceId,
+        botConnectionId: connectionId,
+        clickEventId,
+        telegramUserId,
+        telegramUsername: username,
+        status: BotStartEventStatus.ACTIVE,
+        viaGift,
+      },
+    });
+  }
+
+  /** S4-07: розсилка йде лише через запущеного бота клієнта. */
+  isRunning(connectionId: string): boolean {
+    return this.bots.has(connectionId);
+  }
+
+  async sendText(connectionId: string, chatId: string, text: string): Promise<void> {
+    const bot = this.bots.get(connectionId);
+    if (!bot) throw new ClientBotNotRunningError(connectionId);
+    await bot.api.sendMessage(chatId, text);
   }
 
   private async workspaceOf(connectionId: string): Promise<string | null> {

@@ -81,6 +81,7 @@ model Workspace {
   conversionEvents     ConversionEvent[]
   leadMagnets          LeadMagnet[]
   mailings             Mailing[]
+  botMailings          BotMailing[]
   auditLogs            AuditLog[]
   apiKeys              ApiKey[]
   telegramBotConnections TelegramBotConnection[]
@@ -177,6 +178,7 @@ model TelegramBotConnection {
   trackingLinks TrackingLink[]
   startEvents BotStartEvent[]
   leadMagnets LeadMagnet[]
+  botMailings BotMailing[]
 
   @@map("telegram_bot_connections")
 }
@@ -196,6 +198,10 @@ model BotStartEvent {
   telegramUserId   String              @map("telegram_user_id")
   telegramUsername String?             @map("telegram_username")
   status           BotStartEventStatus @default(ACTIVE)
+  /// S4-07: людина відкрила бота по подарунок, а не за посиланням — у звіт «Переходи в бота» не йде.
+  viaGift          Boolean             @default(false) @map("via_gift")
+  /// S4-10: відписалась від розсилок (/stop). Новий /start знімає позначку.
+  optedOutAt       DateTime?           @map("opted_out_at")
   occurredAt       DateTime            @default(now()) @map("occurred_at")
   updatedAt        DateTime            @updatedAt @map("updated_at")
 
@@ -795,6 +801,63 @@ model Mailing {
   recipients MailingRecipient[]
 
   @@map("mailings")
+}
+
+enum BotMailingStatus {
+  SENDING
+  SENT
+  CANCELLED
+  FAILED
+}
+
+enum BotMailingRecipientStatus {
+  PENDING
+  SENT
+  FAILED
+  BLOCKED
+}
+
+/// S4-07…S4-10: ручна розсилка через бота клієнта (не через спільний бот ClearTG).
+/// Отримувачі — лише ті, хто сам натиснув «Старт» у цьому боті (bot_start_events).
+model BotMailing {
+  id              String           @id @default(cuid())
+  workspaceId     String           @map("workspace_id")
+  botConnectionId String           @map("bot_connection_id")
+  name            String
+  content         String
+  /// Аудиторія: { kind: 'all' | 'link' | 'campaign' | 'gift', id? }.
+  audience        Json
+  status          BotMailingStatus @default(SENDING)
+  totalCount      Int              @default(0) @map("total_count")
+  sentCount       Int              @default(0) @map("sent_count")
+  failedCount     Int              @default(0) @map("failed_count")
+  blockedCount    Int              @default(0) @map("blocked_count")
+  createdBy       String?          @map("created_by")
+  error           String?
+  createdAt       DateTime         @default(now()) @map("created_at")
+  finishedAt      DateTime?        @map("finished_at")
+
+  workspace     Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  botConnection TelegramBotConnection  @relation(fields: [botConnectionId], references: [id], onDelete: Cascade)
+  recipients    BotMailingRecipient[]
+
+  @@index([workspaceId, createdAt])
+  @@map("bot_mailings")
+}
+
+model BotMailingRecipient {
+  id             String                    @id @default(cuid())
+  mailingId      String                    @map("mailing_id")
+  telegramUserId String                    @map("telegram_user_id")
+  status         BotMailingRecipientStatus @default(PENDING)
+  error          String?
+  sentAt         DateTime?                 @map("sent_at")
+
+  mailing BotMailing @relation(fields: [mailingId], references: [id], onDelete: Cascade)
+
+  @@unique([mailingId, telegramUserId])
+  @@index([mailingId, status])
+  @@map("bot_mailing_recipients")
 }
 
 model MailingRecipient {

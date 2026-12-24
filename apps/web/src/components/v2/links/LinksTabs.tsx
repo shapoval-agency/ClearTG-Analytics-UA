@@ -4,6 +4,7 @@ import clsx from 'clsx';
 const TABS = [
   { key: 'links', href: '/v2/links', label: 'Посилання' },
   { key: 'gifts', href: '/v2/links/gifts', label: 'Подарунки' },
+  { key: 'mailings', href: '/v2/links/mailings', label: 'Розсилки' },
 ] as const;
 
 /**

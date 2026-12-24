@@ -9,6 +9,6 @@ import { LeadMagnetModule } from '../lead-magnet/lead-magnet.module';
   imports: [TelegramModule, LeadMagnetModule],
   controllers: [ClientBotConnectionController],
   providers: [ClientBotConnectionService, ClientBotRuntimeService],
-  exports: [ClientBotConnectionService],
+  exports: [ClientBotConnectionService, ClientBotRuntimeService],
 })
 export class ClientBotModule {}
