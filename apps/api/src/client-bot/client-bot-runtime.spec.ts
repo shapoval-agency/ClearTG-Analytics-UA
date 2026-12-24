@@ -173,7 +173,7 @@ describe('S4-02: подарунок через бота клієнта', () => {
     await runtime.startBot('conn1', 'token');
     const c = ctx({ callbackQuery: { data: 'lm_claim:abc12345' } });
     await handlers.get('callback')!(c);
-    expect(leadMagnet.handleClaim).toHaveBeenCalledWith('42', 'abc12345', { workspaceId: 'ws1' });
+    expect(leadMagnet.handleClaim).toHaveBeenCalledWith('42', 'abc12345', { workspaceId: 'ws1', botConnectionId: 'conn1' });
     expect(c.reply).toHaveBeenCalledWith('ось матеріал', undefined);
     expect(leadMagnet.sendGiftFile).toHaveBeenCalledWith(42, 'gift1', expect.objectContaining({ botKey: 'conn1' }));
   });

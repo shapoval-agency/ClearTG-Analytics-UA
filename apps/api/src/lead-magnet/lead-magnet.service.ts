@@ -58,6 +58,8 @@ export interface GiftFileSender {
 /** Бот клієнта шукає подарунки лише свого кабінету. */
 export interface GiftScope {
   workspaceId: string;
+  /** S4-05: бот, через який людина забрала подарунок, — він і шле серію. */
+  botConnectionId?: string;
 }
 
 const botSelect = { select: { id: true, botUsername: true, isActive: true } } as const;
@@ -382,6 +384,14 @@ export class LeadMagnetService {
       data: { botStarted: true, botOptedOut: false },
     });
     if (profile) await this.conversion.createLeadMagnetEvent(profile.id, gift.id);
+    // S4-05: серія після подарунка — лише через бота клієнта. Повторне отримання
+    // не перезапускає серію (unique на подарунок + людину).
+    if (scope?.botConnectionId) {
+      await this.prisma.giftSeriesEnrollment.createMany({
+        data: [{ leadMagnetId: gift.id, botConnectionId: scope.botConnectionId, telegramUserId }],
+        skipDuplicates: true,
+      });
+    }
     await this.redis.del(`lm_pending:${telegramUserId}`);
     await this.audit.log({
       workspaceId: gift.workspaceId,
